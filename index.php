@@ -505,7 +505,7 @@ async function scanProjects(manual = false) {
     document.getElementById('selfBar').style.display = isOwner ? 'flex' : 'none';
     if (selfP && isOwner) {
       document.getElementById('selfMeta').innerHTML = `${selfP.repo} (${selfP.branch}) &bull; ${fmtNum(selfP.total)} files &bull; <span class="badge ${selfP.changed > 0 ? 'b-amber' : 'b-green'}">${selfP.changed > 0 ? fmtNum(selfP.changed) + ' Ready to Push' : 'Synced'}</span>`;
-      document.getElementById('selfActions').innerHTML = `<button style="${selfP.has_caution ? 'border-color:#ef4444;color:#f87171;' : ''}" onclick="toggleCaution(0)">${selfP.has_caution ? 'Remove Caution' : 'Add Caution'}</button><button onclick="openPushModal(0, false)">Inspect Self</button><button class="push-btn" ${selfP.changed === 0 || selfP.error ? 'disabled' : ''} onclick="openPushModal(0, true)">Push Self (${fmtNum(selfP.changed)})</button>`;
+      document.getElementById('selfActions').innerHTML = `<button style="${selfP.has_caution ? 'border-color:#ef4444;color:#f87171;' : ''}" onclick="toggleCaution(0, this)">${selfP.has_caution ? 'Remove Caution' : 'Add Caution'}</button><button onclick="openPushModal(0, false)">Inspect Self</button><button class="push-btn" ${selfP.changed === 0 || selfP.error ? 'disabled' : ''} onclick="openPushModal(0, true)">Push Self (${fmtNum(selfP.changed)})</button>`;
     }
     curPage = 1;
     renderProjectsTable();
@@ -572,7 +572,7 @@ function renderProjectsTable() {
       else if (p.changed > 0) badge = `<span class="badge b-amber">${fmtNum(p.changed)} Ready to Push</span>`;
       const resolvedUrl = p.launch_url || (p.launch_port ? `${window.location.protocol}//${window.location.hostname}:${p.launch_port}` : '');
       const launchBtn = resolvedUrl ? `<a class="btn" href="${resolvedUrl}" target="_blank" rel="noopener noreferrer">Launch</a>` : '';
-      const cautionBtn = p.total > 0 ? `<button style="${p.has_caution ? 'border-color:#ef4444;color:#f87171;' : ''}" onclick="toggleCaution(${p.idx})">${p.has_caution ? 'Remove Caution' : 'Add Caution'}</button>` : '';
+      const cautionBtn = p.total > 0 ? `<button style="${p.has_caution ? 'border-color:#ef4444;color:#f87171;' : ''}" onclick="toggleCaution(${p.idx}, this)">${p.has_caution ? 'Remove Caution' : 'Add Caution'}</button>` : '';
       const actBtns = p.no_local
         ? `<button class="primary" onclick="createLocalFolder('${p.name}')">Create Folder</button>`
         : `${launchBtn}${cautionBtn}<button onclick="openPushModal(${p.idx}, false)">Inspect Files</button><button class="push-btn" ${p.changed === 0 || p.error ? 'disabled' : ''} onclick="openPushModal(${p.idx}, true)">Push (${fmtNum(p.changed)})</button>`;
@@ -588,12 +588,26 @@ function renderProjectsTable() {
   document.getElementById('pgNext').disabled = (curPage >= totalPages);
   document.getElementById('pgLast').disabled = (curPage >= totalPages);
 }
-async function toggleCaution(idx) {
-  const r = await fetch('?action=toggle_caution', { method:'POST', body: JSON.stringify({ idx }) });
-  const d = await r.json();
-  if (!d.ok) { showBanner(d.error, false); return; }
-  showBanner((d.state === 'added' ? 'Added live [!CAUTION] banner to ' : 'Removed [!CAUTION] banner from ') + cachedProjects[idx].name + '/README.md', true);
-  scanProjects(false);
+async function toggleCaution(idx, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Updating...'; }
+  try {
+    const r = await fetch('?action=toggle_caution', { method:'POST', body: JSON.stringify({ idx }) });
+    const d = await r.json();
+    if (!d.ok) { showBanner(d.error, false); return; }
+    if (cachedProjects[idx]) {
+      cachedProjects[idx].has_caution = (d.state === 'added');
+      if (idx === 0) {
+        const hc = cachedProjects[0].has_caution;
+        document.getElementById('selfActions').innerHTML = `<button style="${hc ? 'border-color:#ef4444;color:#f87171;' : ''}" onclick="toggleCaution(0, this)">${hc ? 'Remove Caution' : 'Add Caution'}</button><button onclick="openPushModal(0, false)">Inspect Self</button><button class="push-btn" ${cachedProjects[0].changed === 0 || cachedProjects[0].error ? 'disabled' : ''} onclick="openPushModal(0, true)">Push Self (${fmtNum(cachedProjects[0].changed)})</button>`;
+      } else {
+        renderProjectsTable();
+      }
+    }
+    showBanner((d.state === 'added' ? 'Added live [!CAUTION] banner to ' : 'Removed [!CAUTION] banner from ') + (cachedProjects[idx]?.name || 'repo') + '/README.md', true);
+    await scanProjects(false);
+  } finally {
+    if (btn && document.body.contains(btn)) btn.disabled = false;
+  }
 }
 async function createLocalFolder(name) {
   const r = await fetch('?action=create_local', { method:'POST', body: JSON.stringify({ name }) });
