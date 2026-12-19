@@ -390,7 +390,7 @@ if (isset($_GET['action'])) {
   .donate-footer { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:22px; padding:14px 18px; background:var(--card); border:1px solid var(--border); border-radius:10px; font-size:0.82rem; color:var(--muted); }
   .donate-addr { font-family:monospace; font-size:0.82rem; color:#e2e8f0; word-break:break-all; }
   body { padding: 14px 18px; }
-  .topbar { flex-wrap: nowrap !important; margin-bottom: 10px; padding: 10px 16px; }
+  .topbar { flex-wrap: nowrap !important; gap: 10px; } .controls { flex-wrap: nowrap !important; gap: 6px; } #patInput { width: 175px !important; margin-bottom: 10px; padding: 10px 16px; }
   #selfBar { margin-bottom: 10px; padding: 9px 16px; }
   #alphaBar { padding: 8px 12px; gap: 4px; }
   th { padding: 8px 12px; }
@@ -511,23 +511,6 @@ async function saveToken() {
   const d = await r.json(); document.getElementById('patInput').value = '';
   if (!d.ok) { const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
   showBanner('Saved PAT for ' + d.user, true); document.getElementById('renewPatBtn').href = ['https:', '', 'github.com', 'settings', 'tokens'].join('/');
-function openUpdModal() {
-  const u = window._updData || {};
-  document.getElementById('updModalTitle').textContent = `Update GitHub Project Pusher (v${u.current} → v${u.latest})`;
-  document.getElementById('updNotes').textContent = u.notes || 'New release available on GitHub.';
-  document.getElementById('updModal').style.display = 'flex';
-}
-async function applyAppUpdate() {
-  const btn = document.getElementById('applyUpdBtn'); btn.disabled = true; btn.textContent = 'Installing Update...';
-  try {
-    const r = await fetch('?action=apply_update', { method: 'POST' });
-    const d = await r.json();
-    if (!d.ok) { alert('Update Failed:\n\n' + d.error); return; }
-    document.getElementById('updModal').style.display = 'none';
-    showBanner('Updated successfully! Reloading dashboard...', true);
-    setTimeout(() => window.location.reload(), 900);
-  } finally { btn.disabled = false; btn.textContent = 'Install Update & Reload'; }
-}
 scanProjects(false);
 }
 async function scanProjects(manual = false) {
@@ -698,6 +681,23 @@ async function executePush() {
   } finally { btn.disabled = false; btn.textContent = 'Run Checks & Push Changed Files'; }
 }
 scanProjects(false);
+function openUpdModal() {
+  const u = window._updData || {};
+  document.getElementById('updModalTitle').textContent = `Update GitHub Project Pusher (v${u.current} -> v${u.latest})`;
+  document.getElementById('updNotes').textContent = u.notes || 'Release notes available on GitHub.';
+  document.getElementById('updModal').style.display = 'flex';
+}
+async function applyAppUpdate() {
+  const btn = document.getElementById('applyUpdBtn'); btn.disabled = true; btn.textContent = 'Installing Update...';
+  try {
+    const r = await fetch('?action=apply_update', { method: 'POST' });
+    const d = await r.json();
+    if (!d.ok) { alert('Update Failed:\n\n' + d.error); return; }
+    document.getElementById('updModal').style.display = 'none';
+    showBanner('Updated successfully! Reloading dashboard...', true);
+    setTimeout(() => window.location.reload(), 900);
+  } finally { btn.disabled = false; btn.textContent = 'Install Update & Reload'; }
+}
 </script>
 </body>
 </html>
