@@ -366,7 +366,8 @@ if (isset($_GET['action'])) {
   button:hover:not(:disabled), a.btn:hover { border-color:var(--accent); }
   button:disabled { opacity:0.55; cursor:not-allowed; }
   button.primary { background:#0284c7; border-color:#0284c7; color:#fff; }
-  button.push-btn { background:#16a34a; border-color:#16a34a; color:#fff; }
+  button.push-btn, a.btn.push-btn { background:#16a34a; border-color:#16a34a; color:#fff; text-decoration:none; display:inline-flex; align-items:center; }
+  a.btn.push-btn:hover { background:#15803d; border-color:#15803d; color:#fff; }
   button.push-btn:disabled { background:#1e293b; border-color:#334155; color:#64748b; opacity:1; }
   .badge { white-space:nowrap; display:inline-block; padding:3px 9px; border-radius:999px; font-size:0.75rem; font-weight:600; }
   .b-blue { background:rgba(59,130,246,.14); color:#60a5fa; border:1px solid rgba(59,130,246,.35); }
@@ -577,6 +578,7 @@ function renderProjectsTable() {
     const L = String.fromCharCode(c);
     azHtml += `<button class="alpha-btn ${activeLetter === L ? 'active' : ''}" ${counts[L] === 0 ? 'disabled' : ''} onclick="setLetter('${L}')">${L}</button>`;
   }
+  azHtml += `<a class="btn push-btn" href="https://github.com/new" target="_blank" rel="noopener noreferrer" title="Create a new repository on GitHub" style="margin-left:8px;height:28px;padding:0 10px;font-size:0.78rem;font-weight:600;">(+) New</a>`;
   bar.innerHTML = azHtml;
 
   const filtered = list.filter(p => {
