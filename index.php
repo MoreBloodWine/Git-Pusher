@@ -391,7 +391,10 @@ if (isset($_GET['action'])) {
   .donate-footer { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:22px; padding:14px 18px; background:var(--card); border:1px solid var(--border); border-radius:10px; font-size:0.82rem; color:var(--muted); }
   .donate-addr { font-family:monospace; font-size:0.82rem; color:#e2e8f0; word-break:break-all; }
   body { padding: 14px 18px; }
-  .topbar { flex-wrap: nowrap !important; gap: 10px; } .controls { flex-wrap: nowrap !important; gap: 6px; } #patInput { width: 175px !important; margin-bottom: 10px; padding: 10px 16px; }
+  .header { display: flex !important; align-items: center !important; justify-content: space-between !important; flex-wrap: nowrap !important; gap: 10px !important; margin-bottom: 10px; padding: 10px 16px; }
+  .token-box { display: flex !important; align-items: center !important; flex-wrap: nowrap !important; gap: 6px !important; }
+  .token-box input, .token-box button, .token-box a.btn { height: 28px !important; line-height: 28px !important; padding: 0 9px !important; font-size: 0.78rem !important; box-sizing: border-box !important; }
+  #patInput { width: 215px !important; }
   #selfBar { margin-bottom: 10px; padding: 9px 16px; }
   #alphaBar { padding: 8px 12px; gap: 4px; }
   th { padding: 8px 12px; }
