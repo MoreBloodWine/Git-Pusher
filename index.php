@@ -201,42 +201,46 @@ if (isset($_GET['action'])) {
     if ($act === 'check_update') {
         $rel = gh_request($ghApi . '/repos/MoreBloodWine/Git-Pusher/releases/latest', $tok);
         $latest = ''; $notes = ''; $relUrl = '';
-        if ($rel['code'] === 200) {
-            $j = json_decode($rel['body'], true) ?: [];
-            $latest = ltrim((string)($j['tag_name'] ?? ''), 'vV');
-            $notes = (string)($j['body'] ?? '');
-            $relUrl = (string)($j['html_url'] ?? '');
+        if ($rel['code'] === 200 && is_array($rel['data'])) {
+            $latest = ltrim((string)($rel['data']['tag_name'] ?? ''), 'vV');
+            $notes = (string)($rel['data']['body'] ?? '');
+            $relUrl = (string)($rel['data']['html_url'] ?? '');
         } else {
             $tags = gh_request($ghApi . '/repos/MoreBloodWine/Git-Pusher/tags?per_page=1', $tok);
-            $tj = ($tags['code'] === 200) ? (json_decode($tags['body'], true) ?: []) : [];
-            if (!empty($tj[0]['name'])) $latest = ltrim((string)$tj[0]['name'], 'vV');
+            if ($tags['code'] === 200 && !empty($tags['data'][0]['name'])) {
+                $latest = ltrim((string)$tags['data'][0]['name'], 'vV');
+            }
         }
         if ($latest === '') { echo json_encode(['ok' => true, 'current' => APP_VERSION, 'latest' => APP_VERSION, 'has_update' => false]); exit; }
         $hasUpd = version_compare($latest, APP_VERSION, '>');
         if ($hasUpd && $notes === '') {
-            $cl = gh_request('https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/CHANGELOG.md', '');
-            if ($cl['code'] === 200) $notes = $cl['body'];
+            $ctx = stream_context_create(['http' => ['header' => "User-Agent: git-pusher
+", 'timeout' => 15]]);
+            $cl = @file_get_contents('https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/CHANGELOG.md', false, $ctx);
+            if ($cl !== false) $notes = $cl;
         }
         echo json_encode(['ok' => true, 'current' => APP_VERSION, 'latest' => $latest, 'has_update' => $hasUpd, 'notes' => $notes, 'url' => $relUrl]); exit;
     }
 
     if ($act === 'apply_update') {
         $rawBase = 'https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/';
-        $newIdx = gh_request($rawBase . 'index.php', '');
-        if ($newIdx['code'] !== 200 || strpos($newIdx['body'], 'APP_VERSION') === false) {
-            echo json_encode(['ok' => false, 'error' => 'Failed to download valid index.php from GitHub (HTTP ' . $newIdx['code'] . ')']); exit;
+        $ctx = stream_context_create(['http' => ['header' => "User-Agent: git-pusher
+", 'timeout' => 15]]);
+        $newIdx = @file_get_contents($rawBase . 'index.php', false, $ctx);
+        if ($newIdx === false || strpos($newIdx, 'APP_VERSION') === false) {
+            echo json_encode(['ok' => false, 'error' => 'Failed to download valid index.php from GitHub']); exit;
         }
         $tmp = sys_get_temp_dir() . '/git_pusher_upd_' . uniqid() . '.php';
-        file_put_contents($tmp, $newIdx['body']);
+        file_put_contents($tmp, $newIdx);
         exec('php -l ' . escapeshellarg($tmp) . ' 2>&1', $out, $rc);
         @unlink($tmp);
         if ($rc !== 0) {
             echo json_encode(['ok' => false, 'error' => 'Update aborted — downloaded index.php failed syntax check: ' . implode(' ', $out)]); exit;
         }
-        file_put_contents(__DIR__ . '/index.php', $newIdx['body']);
+        file_put_contents(__DIR__ . '/index.php', $newIdx);
         foreach (['README.md', 'CHANGELOG.md', 'projects.example.json', 'LICENSE'] as $extra) {
-            $ef = gh_request($rawBase . $extra, '');
-            if ($ef['code'] === 200 && $ef['body'] !== '') @file_put_contents(__DIR__ . '/' . $extra, $ef['body']);
+            $ef = @file_get_contents($rawBase . $extra, false, $ctx);
+            if ($ef !== false && $ef !== '') @file_put_contents(__DIR__ . '/' . $extra, $ef);
         }
         echo json_encode(['ok' => true]); exit;
     }
