@@ -407,7 +407,7 @@ if (isset($_GET['action'])) {
 <body>
 <div class="wrap">
   <div class="header">
-    <div class="title"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><h1>GitHub Project Pusher</h1><span id="verBadge" class="badge b-blue" style="font-size:0.78rem;padding:3px 9px;">v<?= htmlspecialchars(APP_VERSION) ?></span><span id="updMeta" style="font-size:0.76rem;color:#94a3b8;"></span></div><small id="tokMeta">Checking GitHub PAT status...</small></div>
+    <div class="title"><div style="display:flex;align-items:center;gap:8px;white-space:nowrap;"><h1>GitHub Project Pusher</h1><span id="verBadge" class="badge b-blue" style="font-size:0.78rem;padding:3px 9px;">v<?= htmlspecialchars(APP_VERSION) ?></span><span id="updMeta" style="font-size:0.76rem;color:#94a3b8;"></span></div><small id="tokMeta">Checking GitHub PAT status...</small></div>
     <div class="token-box">
       <input type="password" id="patInput" onkeydown="if(event.key==='Enter'){event.preventDefault();saveToken();}" placeholder="Update GitHub PAT (hidden)">
       <button onclick="saveToken()">Save PAT</button>
@@ -556,7 +556,7 @@ async function scanProjects(manual = false) {
       if (!el || !u || !u.ok) return;
       if (u.has_update) {
         window._updData = u;
-        el.innerHTML = `<button style="height:24px;padding:0 10px;font-size:0.74rem;border-color:#f59e0b;color:#fbbf24;background:rgba(245,158,11,.14);" onclick="openUpdModal()">Update Available: v${u.latest}</button>`;
+        el.innerHTML = `<button style="height:22px;padding:0 8px;font-size:0.72rem;line-height:1;border-color:#f59e0b;color:#fbbf24;background:rgba(245,158,11,.14);" onclick="openUpdModal()">Update Available: v${u.latest}</button>`;
       } else {
         el.textContent = '(Up to date)';
       }
