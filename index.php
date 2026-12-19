@@ -533,7 +533,7 @@ async function scanProjects(manual = false) {
     const isOwner = d.user && selfP && selfP.repo.toLowerCase().startsWith(d.user.toLowerCase() + '/');
     document.getElementById('selfBar').style.display = isOwner ? 'flex' : 'none';
     if (selfP && isOwner) {
-      document.getElementById('selfMeta').innerHTML = `${selfP.repo} (${selfP.branch}) &bull; ${fmtNum(selfP.total)} files &bull; <span class="badge ${selfP.changed > 0 ? 'b-amber' : 'b-green'}">${selfP.changed > 0 ? fmtNum(selfP.changed) + ' Ready to Push' : 'Synced'}</span>`;
+      document.getElementById('selfMeta').innerHTML = `<a href="https://github.com/${selfP.repo}" target="_blank" rel="noopener noreferrer" title="Open ${selfP.repo} on GitHub" style="color:inherit;text-decoration:none;" onmouseover="this.style.color='#60a5fa';this.style.textDecoration='underline';" onmouseout="this.style.color='inherit';this.style.textDecoration='none';">${selfP.repo}</a> (${selfP.branch}) &bull; ${fmtNum(selfP.total)} files &bull; <span class="badge ${selfP.changed > 0 ? 'b-amber' : 'b-green'}">${selfP.changed > 0 ? fmtNum(selfP.changed) + ' Ready to Push' : 'Synced'}</span>`;
       document.getElementById('selfActions').innerHTML = `<button style="${selfP.has_caution ? 'border-color:#ef4444;color:#f87171;' : ''}" onclick="toggleCaution(0, this)">${selfP.has_caution ? 'Remove Caution' : 'Add Caution'}</button><button onclick="openPushModal(0, false)">Inspect Self</button><button class="push-btn" ${selfP.changed === 0 || selfP.error ? 'disabled' : ''} onclick="openPushModal(0, true)">Push Self (${fmtNum(selfP.changed)})</button>`;
     }
     curPage = 1;
