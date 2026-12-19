@@ -55,6 +55,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 - `LICENSE` — MIT License.
 - `projects.example.json` — Optional template manifest for custom fork overlays or custom Launch URLs.
 - `.gitignore` — Excludes local runtime secrets (`.gh_pat`) and local overrides (`projects.json`) from tracking.
+- `screenshots/` — Dashboard, manifest modal, cold-start UI, and ETH QR code assets.
 
 ## Quick Start
 1. Clone this repository into your `_git` directory:
