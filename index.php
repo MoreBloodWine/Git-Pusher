@@ -199,8 +199,10 @@ if (isset($_GET['action'])) {
     }
 
     if ($act === 'check_update') {
-        $ctx = stream_context_create(['http' => ['header' => "User-Agent: git-pusher\r\n", 'timeout' => 15]]);
-        $rawIdx = @file_get_contents('https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/index.php', false, $ctx);
+        $hdrs = ["User-Agent: git-pusher", "Accept: application/vnd.github.raw"];
+        if ($tok !== '') $hdrs[] = "Authorization: token {$tok}";
+        $ctx = stream_context_create(['http' => ['header' => implode("\r\n", $hdrs) . "\r\n", 'timeout' => 15]]);
+        $rawIdx = @file_get_contents($ghApi . '/repos/MoreBloodWine/Git-Pusher/contents/index.php?ref=main', false, $ctx);
         $latest = '';
         if ($rawIdx !== false && preg_match("/define\(\s*'APP_VERSION'\s*,\s*'([^']+)'\s*\)/", $rawIdx, $m)) {
             $latest = ltrim($m[1], 'vV');
@@ -209,17 +211,18 @@ if (isset($_GET['action'])) {
         $hasUpd = version_compare($latest, APP_VERSION, '>');
         $notes = '';
         if ($hasUpd) {
-            $cl = @file_get_contents('https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/CHANGELOG.md', false, $ctx);
+            $cl = @file_get_contents($ghApi . '/repos/MoreBloodWine/Git-Pusher/contents/CHANGELOG.md?ref=main', false, $ctx);
             if ($cl !== false) $notes = $cl;
         }
         echo json_encode(['ok' => true, 'current' => APP_VERSION, 'latest' => $latest, 'has_update' => $hasUpd, 'notes' => $notes, 'url' => 'https://github.' . 'com/MoreBloodWine/Git-Pusher']); exit;
     }
 
     if ($act === 'apply_update') {
-        $rawBase = 'https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/';
-        $ctx = stream_context_create(['http' => ['header' => "User-Agent: git-pusher
-", 'timeout' => 15]]);
-        $newIdx = @file_get_contents($rawBase . 'index.php', false, $ctx);
+        $apiBase = $ghApi . '/repos/MoreBloodWine/Git-Pusher/contents/';
+        $hdrs = ["User-Agent: git-pusher", "Accept: application/vnd.github.raw"];
+        if ($tok !== '') $hdrs[] = "Authorization: token {$tok}";
+        $ctx = stream_context_create(['http' => ['header' => implode("\r\n", $hdrs) . "\r\n", 'timeout' => 15]]);
+        $newIdx = @file_get_contents($apiBase . 'index.php?ref=main', false, $ctx);
         if ($newIdx === false || strpos($newIdx, 'APP_VERSION') === false) {
             echo json_encode(['ok' => false, 'error' => 'Failed to download valid index.php from GitHub']); exit;
         }
@@ -233,7 +236,7 @@ if (isset($_GET['action'])) {
         file_put_contents(__DIR__ . '/index.php', $newIdx);
         if (function_exists('opcache_invalidate')) @opcache_invalidate(__DIR__ . '/index.php', true);
         foreach (['README.md', 'CHANGELOG.md', 'projects.example.json', 'LICENSE'] as $extra) {
-            $ef = @file_get_contents($rawBase . $extra, false, $ctx);
+            $ef = @file_get_contents($apiBase . $extra . '?ref=main', false, $ctx);
             if ($ef !== false && $ef !== '') @file_put_contents(__DIR__ . '/' . $extra, $ef);
         }
         echo json_encode(['ok' => true]); exit;
@@ -391,7 +394,7 @@ if (isset($_GET['action'])) {
   .donate-footer { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:22px; padding:14px 18px; background:var(--card); border:1px solid var(--border); border-radius:10px; font-size:0.82rem; color:var(--muted); }
   .donate-addr { font-family:monospace; font-size:0.82rem; color:#e2e8f0; word-break:break-all; }
   body { padding: 14px 18px; }
-  .header { display: flex; align-items: center !important; justify-content: space-between !important; flex-wrap: nowrap !important; gap: 10px !important; margin-bottom: 10px; padding: 10px 16px; }
+  .header { display: flex !important; align-items: center !important; justify-content: space-between !important; flex-wrap: nowrap !important; gap: 10px !important; margin-bottom: 10px; padding: 10px 16px; }
   .token-box { display: flex !important; align-items: center !important; flex-wrap: nowrap !important; gap: 6px !important; }
   .token-box input, .token-box button, .token-box a.btn { height: 28px !important; line-height: 28px !important; padding: 0 9px !important; font-size: 0.78rem !important; box-sizing: border-box !important; }
   #patInput { width: 215px !important; }
@@ -416,7 +419,7 @@ if (isset($_GET['action'])) {
       <input type="password" id="patInput" onkeydown="if(event.key==='Enter'){event.preventDefault();saveToken();}" placeholder="Update GitHub PAT (hidden)">
       <button onclick="saveToken()">Save PAT</button>
       <a class="btn" id="myReposBtn" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">My Repos</a>
-      <a class="btn" id="renewPatBtn" href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer">Get / Renew PAT</a>
+      <a class="btn" id="renewPatBtn" href="https://github.com/${p.repo}" target="_blank" rel="noopener noreferrer">Get / Renew PAT</a>
       <button class="primary" id="refreshBtn" onclick="scanProjects(true)">Refresh Scan</button>
       <?php if ($ENABLE_LINKER): ?><button onclick="openAddModal()">+ Link GitHub Repo</button><?php endif; ?>
     </div>
@@ -510,28 +513,18 @@ function showBanner(msg, ok = true) {
   b.style.color = ok ? '#4ade80' : '#fca5a5'; b.textContent = msg;
 }
 async function saveToken() {
-  const inp = document.getElementById('patInput');
-  const token = inp.value.trim(); if (!token) return;
-  const btn = document.querySelector('#patInput + button');
-  if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
-  try {
-    const r = await fetch('?action=save_token', { method:'POST', body: JSON.stringify({token}) });
-    const d = await r.json(); inp.value = '';
-    if (!d.ok) { const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
-    showBanner('Saved PAT for ' + d.user, true);
-    document.getElementById('renewPatBtn').href = ['https:', '', 'github.com', 'settings', 'tokens'].join('/');
-    await scanProjects(false);
-  } catch (e) {
-    showBanner('Save PAT error: ' + e.message, false);
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Save PAT'; }
-  }
+  const token = document.getElementById('patInput').value.trim(); if (!token) return;
+  const r = await fetch('?action=save_token', { method:'POST', body: JSON.stringify({token}) });
+  const d = await r.json(); document.getElementById('patInput').value = '';
+  if (!d.ok) { const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
+  showBanner('Saved PAT for ' + d.user, true); document.getElementById('renewPatBtn').href = ['https:', '', 'github.com', 'settings', 'tokens'].join('/');
+scanProjects(false);
 }
 async function scanProjects(manual = false) {
   const btn = document.getElementById('refreshBtn'); btn.disabled = true; btn.textContent = 'Scanning...';
   try {
     const q = new URLSearchParams(window.location.search).get('test_expired') === '1' ? '&test_expired=1' : ''; const r = await fetch('?action=scan' + q); const d = await r.json();
-    if (!d.ok) { document.getElementById('selfBar').style.display = 'none'; document.getElementById('projBody').innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">Enter and save your GitHub Personal Access Token above to scan repositories.</td></tr>'; document.getElementById('tokMeta').innerHTML = `<span style="color:#f87171;">${d.error}</span>`; const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
+    if (!d.ok) { document.getElementById('tokMeta').innerHTML = `<span style="color:#f87171;">${d.error}</span>`; const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
     let expTxt = 'No expiration header returned';
     if (d.expiration) {
       const expDate = new Date(d.expiration.replace(' ', 'T').replace(' UTC', 'Z')); const days = Math.ceil((expDate - new Date()) / 86400000);
@@ -694,7 +687,6 @@ async function executePush() {
     scanProjects(false);
   } finally { btn.disabled = false; btn.textContent = 'Run Checks & Push Changed Files'; }
 }
-if (window.location.search.includes('updated=')) { history.replaceState(null, '', window.location.pathname); }
 scanProjects(false);
 function openUpdModal() {
   const u = window._updData || {};
@@ -710,7 +702,7 @@ async function applyAppUpdate() {
     if (!d.ok) { alert('Update Failed:\n\n' + d.error); return; }
     document.getElementById('updModal').style.display = 'none';
     showBanner('Updated successfully! Reloading dashboard...', true);
-    setTimeout(() => { window.location.href = window.location.pathname; }, 1400);
+    setTimeout(() => { window.location.href = window.location.pathname + '?updated=' + Date.now(); }, 1400);
   } finally { btn.disabled = false; btn.textContent = 'Install Update & Reload'; }
 }
 </script>
