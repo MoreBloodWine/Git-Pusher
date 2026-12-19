@@ -1,0 +1,17 @@
+services:
+  git-pusher:
+    image: php:8.2-apache
+    container_name: git-pusher
+    restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      ENABLE_REPO_LINKER: "false"
+    ports:
+      - "8095:80"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - ./:/var/www/html
+      - ./.gh_pat:/var/www/gh_pat
+      - /volume1/docker/_git:/projects_git
+      - /volume1/docker/azerothcore:/projects_ac:ro
