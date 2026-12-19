@@ -194,7 +194,7 @@ if (isset($_GET['action'])) {
             $txt = $banner . ltrim($txt);
             $state = 'added';
         }
-        file_put_contents($readme, $txt);
+        if (@file_put_contents($readme, $txt) === false) { echo json_encode(['ok' => false, 'error' => 'Permission denied writing ' . $readme . ' (run chmod 666 on README.md)']); exit; }
         echo json_encode(['ok' => true, 'state' => $state]); exit;
     }
 
