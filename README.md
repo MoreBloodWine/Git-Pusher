@@ -1,3 +1,6 @@
+> [!CAUTION]
+> **DO NOT USE — LIVE TESTING IN PROGRESS (Updated: 2026-12-19 12:27 AM EST)** This repository is currently undergoing active live testing and deployment verification. Please wait until this notice is removed before cloning or installing.
+
 # GitHub Project Pusher
 
 Lightweight single-container PHP 8.2 web dashboard and project launchpad for comparing local project directories against GitHub repositories and pushing updated files safely with built-in secret, credential, and syntax checks.
