@@ -49,7 +49,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 - **Built-In Release Checker & One-Click Self-Updater:** Checks GitHub Releases (`MoreBloodWine/Git-Pusher`) against the local version, previews `CHANGELOG.md` notes, and applies updates in-place after `php -l` syntax verification without touching `.gh_pat` or `projects.json`.
 
 ## Repository Structure
-- `docker-compose.yml` — Service definition (`php:8.2-apache`, port `8095:80`, `_git` mount, `ENABLE_REPO_LINKER` toggle).
+- `docker-compose.yml` — Service definition (`php:8.2-apache`, port `8095:80`, `restart: unless-stopped`, `_git` mount, `ENABLE_REPO_LINKER` toggle).
 - `index.php` — Complete single-file PHP backend and web UI.
 - `CHANGELOG.md` — Version history and release notes (`v1.0.0`).
 - `LICENSE` — MIT License.
