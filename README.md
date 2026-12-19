@@ -65,6 +65,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
    ```
 2. Make your central `_git` directory writable by the container (`chmod 777 /your/path/_git`) and mount it in `docker-compose.yml` (`/your/path/_git:/projects_git`) so the dashboard can auto-discover existing project folders and provision new `<RepoName>-git/screenshots` folders via **Create Folder**.
    - Any folder inside `_git` containing a `.git/config` remote URL or matching a GitHub repository name (case-insensitive substring) is linked automatically.
+    - Folders starting with a dot (`.`) or underscore (`_`) (such as `_template-blueprint`) are automatically ignored and hidden from the dashboard.
    - Any project outside `_git` will not be auto-discovered unless explicitly mapped in `projects.json` or linked via the optional UI linker (`ENABLE_REPO_LINKER: "true"`).
 3. Create an empty placeholder file for your GitHub token (`touch .gh_pat && chmod 600 .gh_pat`), optionally copy `projects.example.json` to `projects.json` if you want custom Launch URLs or fork overlays, and start the container:
    ```bash
