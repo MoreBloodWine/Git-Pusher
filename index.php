@@ -375,7 +375,7 @@ if (isset($_GET['action'])) {
   .b-amber { background:rgba(245,158,11,.15); color:#fbbf24; border:1px solid rgba(245,158,11,.35); }
   .b-blue { background:rgba(59,130,246,.15); color:#60a5fa; border:1px solid rgba(59,130,246,.35); }
   .b-red { background:rgba(239,68,68,.15); color:#f87171; border:1px solid rgba(239,68,68,.35); }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; margin-bottom:20px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; margin-bottom:14px; }
   table { width:100%; border-collapse:collapse; }
   th, td { padding:13px 16px; text-align:left; border-bottom:1px solid var(--border); font-size:0.88rem; }
   th { background:#0f172a; color:var(--muted); font-size:0.78rem; text-transform:uppercase; letter-spacing:.04em; }
@@ -396,12 +396,12 @@ if (isset($_GET['action'])) {
   .donate-footer { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:22px; padding:14px 18px; background:var(--card); border:1px solid var(--border); border-radius:10px; font-size:0.82rem; color:var(--muted); }
   .donate-addr { font-family:monospace; font-size:0.82rem; color:#e2e8f0; word-break:break-all; }
   body { padding: 14px 18px; }
-  .header { display: flex !important; align-items: center !important; justify-content: space-between !important; flex-wrap: nowrap !important; gap: 10px !important; margin-bottom: 10px; padding: 10px 16px; }
+  .header { display: flex !important; align-items: center !important; justify-content: space-between !important; flex-wrap: nowrap !important; gap: 10px !important; margin-bottom: 14px; padding: 10px 16px; }
   .token-box { display: flex !important; align-items: center !important; flex-wrap: nowrap !important; gap: 6px !important; }
   .token-box input, .token-box button, .token-box a.btn { height: 28px !important; line-height: 28px !important; padding: 0 9px !important; font-size: 0.78rem !important; box-sizing: border-box !important; }
   #patInput { width: 215px !important; }
-  #selfBar { margin-bottom: 10px; padding: 9px 16px; }
-  #alphaBar { padding: 8px 12px; gap: 4px; }
+  #selfBar { margin-bottom: 14px; padding: 9px 16px; }
+  #alphaBar { padding: 8px 12px; gap: 6px; }
   th { padding: 8px 12px; }
   td { padding: 6px 12px; }
   td:first-child, td:nth-child(2) { white-space: nowrap; }
@@ -428,7 +428,7 @@ if (isset($_GET['action'])) {
     </div>
   </div>
   <div id="banner" class="banner"></div>
-  <div id="selfBar" class="header" style="display:none;padding:12px 20px;margin-bottom:16px;border-color:#1e3a5f;">
+  <div id="selfBar" class="header" style="display:none;padding:12px 20px;margin-bottom:14px;border-color:#1e3a5f;">
     <div style="font-size:.88rem;"><strong style="color:#38bdf8;">Self-Sync:</strong> <span id="selfMeta">Checking Git-Pusher...</span></div>
     <div class="actions" id="selfActions"></div>
   </div>
@@ -573,13 +573,13 @@ function renderProjectsTable() {
   });
 
   const bar = document.getElementById('alphaBar');
-  let azHtml = `<button class="alpha-btn ${activeLetter === 'ALL' ? 'active' : ''}" onclick="setLetter('ALL')">All (${fmtNum(counts.ALL)})</button>`;
+  let azHtml = `<button class="alpha-btn ${activeLetter === 'ALL' ? 'active' : ''}" style="margin-right:10px;" onclick="setLetter('ALL')">All (${fmtNum(counts.ALL)})</button>`;
   azHtml += `<button class="alpha-btn ${activeLetter === '#' ? 'active' : ''}" ${counts['#'] === 0 ? 'disabled' : ''} onclick="setLetter('#')">#</button>`;
   for (let c = 65; c <= 90; c++) {
     const L = String.fromCharCode(c);
     azHtml += `<button class="alpha-btn ${activeLetter === L ? 'active' : ''}" ${counts[L] === 0 ? 'disabled' : ''} onclick="setLetter('${L}')">${L}</button>`;
   }
-  azHtml += `<a class="btn push-btn" href="https://github.com/new" target="_blank" rel="noopener noreferrer" title="Create a new repository on GitHub" style="margin-left:8px;height:28px;padding:0 10px;font-size:0.78rem;font-weight:600;">(+) New</a>`;
+  azHtml += `<a class="btn push-btn" href="https://github.com/new" target="_blank" rel="noopener noreferrer" title="Create a new repository on GitHub" style="margin-left:10px;height:28px;padding:0 10px;font-size:0.78rem;font-weight:600;">(+) New</a>`;
   bar.innerHTML = azHtml;
 
   const filtered = list.filter(p => {
