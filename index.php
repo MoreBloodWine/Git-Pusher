@@ -518,6 +518,7 @@ async function saveToken() {
   const d = await r.json(); document.getElementById('patInput').value = '';
   if (!d.ok) { const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
   showBanner('Saved PAT for ' + d.user, true); document.getElementById('renewPatBtn').href = ['https:', '', 'github.com', 'settings', 'tokens'].join('/');
+if (window.location.search.includes('updated=')) { history.replaceState(null, '', window.location.pathname); }
 scanProjects(false);
 }
 async function scanProjects(manual = false) {
@@ -702,7 +703,7 @@ async function applyAppUpdate() {
     if (!d.ok) { alert('Update Failed:\n\n' + d.error); return; }
     document.getElementById('updModal').style.display = 'none';
     showBanner('Updated successfully! Reloading dashboard...', true);
-    setTimeout(() => { window.location.href = window.location.pathname + '?updated=' + Date.now(); }, 1400);
+    setTimeout(() => { window.location.reload(); }, 1400);
   } finally { btn.disabled = false; btn.textContent = 'Install Update & Reload'; }
 }
 </script>
