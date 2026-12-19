@@ -46,6 +46,8 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 - **One-Click `README.md` Caution Banner Toggle:** Instantly prepend or strip a live-timestamped GitHub `[!CAUTION]` (`DO NOT USE — LIVE TESTING IN PROGRESS`) notice at the top of any repository's `README.md` directly from the dashboard.
 - **Owner-Scoped Self-Sync Bar:** Automatically displays a pinned Self-Sync bar when authenticated as the repository owner and hides itself for all other users.
 
+- **Built-In Release Checker & One-Click Self-Updater:** Checks GitHub Releases (`MoreBloodWine/Git-Pusher`) against the local version, previews `CHANGELOG.md` notes, and applies updates in-place after `php -l` syntax verification without touching `.gh_pat` or `projects.json`.
+
 ## Repository Structure
 - `docker-compose.yml` — Service definition (`php:8.2-apache`, port `8095:80`, `_git` mount, `ENABLE_REPO_LINKER` toggle).
 - `index.php` — Complete single-file PHP backend and web UI.
