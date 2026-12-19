@@ -419,7 +419,7 @@ if (isset($_GET['action'])) {
       <input type="password" id="patInput" onkeydown="if(event.key==='Enter'){event.preventDefault();saveToken();}" placeholder="Update GitHub PAT (hidden)">
       <button onclick="saveToken()">Save PAT</button>
       <a class="btn" id="myReposBtn" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">My Repos</a>
-      <a class="btn" id="renewPatBtn" href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer">Get / Renew PAT</a>
+      <a class="btn" id="renewPatBtn" href="https://github.com/${p.repo}" target="_blank" rel="noopener noreferrer">Get / Renew PAT</a>
       <button class="primary" id="refreshBtn" onclick="scanProjects(true)">Refresh Scan</button>
       <?php if ($ENABLE_LINKER): ?><button onclick="openAddModal()">+ Link GitHub Repo</button><?php endif; ?>
     </div>
@@ -625,7 +625,7 @@ function renderProjectsTable() {
       const actBtns = p.no_local
         ? `<button class="primary" onclick="createLocalFolder('${p.name}')">Create Folder</button>`
         : `${launchBtn}${cautionBtn}<button onclick="openPushModal(${p.idx}, false)">Inspect Files</button><button class="push-btn" ${p.changed === 0 || p.error ? 'disabled' : ''} onclick="openPushModal(${p.idx}, true)">Push (${fmtNum(p.changed)})</button>`;
-      tr.innerHTML = `<td><a href="https://github.com{p.repo}" target="_blank" rel="noopener noreferrer" title="Open ${p.repo} on GitHub"><strong>${p.name}</strong></a></td><td style="color:#94a3b8;font-family:monospace;font-size:.82rem;">${p.repo} (${p.branch})</td><td>${fmtNum(p.total)}</td><td>${badge}</td><td><div class="actions">${actBtns}</div></td>`;
+      tr.innerHTML = `<td><a href="https://github.com/${p.repo}" target="_blank" rel="noopener noreferrer" title="Open ${p.repo} on GitHub"><strong>${p.name}</strong></a></td><td style="color:#94a3b8;font-family:monospace;font-size:.82rem;">${p.repo} (${p.branch})</td><td>${fmtNum(p.total)}</td><td>${badge}</td><td><div class="actions">${actBtns}</div></td>`;
       tb.appendChild(tr);
     });
   }
