@@ -356,7 +356,7 @@ if (isset($_GET['action'])) {
   th { padding: 8px 12px; }
   td { padding: 6px 12px; }
   td:first-child, td:nth-child(2) { white-space: nowrap; }
-  td .actions button, td .actions a.btn { height: 28px; padding: 0 10px; font-size: 0.78rem; }
+  td .actions button, td .actions a.btn, #selfActions button { height: 28px; padding: 0 10px; font-size: 0.78rem; }
   .pager { padding: 8px 14px; }
   .donate-footer { margin-top: 10px !important; padding: 9px 14px !important; }
   .donate-footer svg { width: 52px; height: 52px; }
