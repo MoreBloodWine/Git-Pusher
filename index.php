@@ -390,7 +390,7 @@ if (isset($_GET['action'])) {
   .donate-footer { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:22px; padding:14px 18px; background:var(--card); border:1px solid var(--border); border-radius:10px; font-size:0.82rem; color:var(--muted); }
   .donate-addr { font-family:monospace; font-size:0.82rem; color:#e2e8f0; word-break:break-all; }
   body { padding: 14px 18px; }
-  .topbar { margin-bottom: 10px; padding: 10px 16px; }
+  .topbar { flex-wrap: nowrap !important; margin-bottom: 10px; padding: 10px 16px; }
   #selfBar { margin-bottom: 10px; padding: 9px 16px; }
   #alphaBar { padding: 8px 12px; gap: 4px; }
   th { padding: 8px 12px; }
