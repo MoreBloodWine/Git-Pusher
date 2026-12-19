@@ -251,6 +251,7 @@ if (isset($_GET['action'])) {
         if (($_GET['test_expired'] ?? '') === '1') { echo json_encode(['ok' => false, 'error' => 'GitHub HTTP 401 (Token expired or revoked)']); exit; }
         if ($tok === '') { echo json_encode(['ok' => false, 'error' => 'No GitHub PAT configured']); exit; }
         $reposRes = gh_request($ghApi . '/user/repos?per_page=100&affiliation=owner', $tok);
+        if ($reposRes['code'] === 401) { echo json_encode(['ok' => false, 'error' => 'Invalid or revoked GitHub PAT — paste a valid repo-scoped PAT above']); exit; }
         $ghRepos = ($reposRes['code'] === 200 && is_array($reposRes['data'])) ? $reposRes['data'] : [];
         if ($tokExp === '' && ($reposRes['expiration'] ?? '') !== '') $tokExp = $reposRes['expiration'];
         $projects = all_projects($SELF_PROJECT, $PROJ_FILE, $GIT_ROOT, $ghRepos);
