@@ -384,6 +384,17 @@ if (isset($_GET['action'])) {
   tr.dim-row td:nth-child(-n+4) { opacity: 0.52; }
   .donate-footer { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:22px; padding:14px 18px; background:var(--card); border:1px solid var(--border); border-radius:10px; font-size:0.82rem; color:var(--muted); }
   .donate-addr { font-family:monospace; font-size:0.82rem; color:#e2e8f0; word-break:break-all; }
+  body { padding: 14px 18px; }
+  .topbar { margin-bottom: 10px; padding: 10px 16px; }
+  #selfBar { margin-bottom: 10px; padding: 9px 16px; }
+  #alphaBar { padding: 8px 12px; gap: 4px; }
+  th { padding: 8px 12px; }
+  td { padding: 6px 12px; }
+  td:first-child, td:nth-child(2) { white-space: nowrap; }
+  td .actions button, td .actions a.btn { height: 28px; padding: 0 10px; font-size: 0.78rem; }
+  .pager { padding: 8px 14px; }
+  .donate-footer { margin-top: 10px !important; padding: 9px 14px !important; }
+  .donate-footer svg { width: 52px; height: 52px; }
 </style>
 </head>
 <body>
@@ -479,7 +490,7 @@ function copyEthAddr(btn) {
   else { const t = document.createElement('textarea'); t.value = addr; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
   btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Click to Copy', 2000);
 }
-let cachedProjects = []; let activeIdx = -1; let activeLetter = 'ALL'; let curPage = 1; let totalPages = 1; const PAGE_SIZE = 7;
+let cachedProjects = []; let activeIdx = -1; let activeLetter = 'ALL'; let curPage = 1; let totalPages = 1; const PAGE_SIZE = 10;
 function fmtNum(n) { return Number(n).toLocaleString('en-US'); }
 function showBanner(msg, ok = true) {
   const b = document.getElementById('banner'); b.style.display = 'block';
@@ -589,7 +600,7 @@ function renderProjectsTable() {
     pageItems.forEach(p => {
       const tr = document.createElement('tr');
       if (p.no_local) tr.className = 'dim-row';
-      let badge = `<span class="badge b-green">Synced (0 Changed)</span>`;
+      let badge = `<span class="badge b-green">Synced</span>`;
       if (p.no_local) badge = `<span class="badge" style="background:rgba(148,163,184,.12);color:#94a3b8;border:1px solid rgba(148,163,184,.3);">No Local Folder</span>`;
       else if (p.error) badge = `<span class="badge b-red">${p.error}</span>`;
       else if (p.total === 0) badge = `<span class="badge b-amber">No Files Found</span>`;
