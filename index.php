@@ -356,6 +356,8 @@ if (isset($_GET['action'])) {
   th { padding: 8px 12px; }
   td { padding: 6px 12px; }
   td:first-child, td:nth-child(2) { white-space: nowrap; }
+  td:first-child a { color: inherit; text-decoration: none; }
+  td:first-child a:hover { color: #60a5fa; text-decoration: underline; }
   td .actions button, td .actions a.btn, #selfActions button { height: 28px; padding: 0 10px; font-size: 0.78rem; }
   .pager { padding: 8px 14px; }
   .donate-footer { margin-top: 10px !important; padding: 9px 14px !important; }
@@ -576,7 +578,7 @@ function renderProjectsTable() {
       const actBtns = p.no_local
         ? `<button class="primary" onclick="createLocalFolder('${p.name}')">Create Folder</button>`
         : `${launchBtn}${cautionBtn}<button onclick="openPushModal(${p.idx}, false)">Inspect Files</button><button class="push-btn" ${p.changed === 0 || p.error ? 'disabled' : ''} onclick="openPushModal(${p.idx}, true)">Push (${fmtNum(p.changed)})</button>`;
-      tr.innerHTML = `<td><strong>${p.name}</strong></td><td style="color:#94a3b8;font-family:monospace;font-size:.82rem;">${p.repo} (${p.branch})</td><td>${fmtNum(p.total)}</td><td>${badge}</td><td><div class="actions">${actBtns}</div></td>`;
+      tr.innerHTML = `<td><a href="https://github.com{p.repo}" target="_blank" rel="noopener noreferrer" title="Open ${p.repo} on GitHub"><strong>${p.name}</strong></a></td><td style="color:#94a3b8;font-family:monospace;font-size:.82rem;">${p.repo} (${p.branch})</td><td>${fmtNum(p.total)}</td><td>${badge}</td><td><div class="actions">${actBtns}</div></td>`;
       tb.appendChild(tr);
     });
   }
