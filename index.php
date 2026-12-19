@@ -178,7 +178,8 @@ if (isset($_GET['action'])) {
     if ($act === 'toggle_caution') {
         $in = json_decode((string)file_get_contents('php://input'), true);
         $idx = (int)($in['idx'] ?? -1);
-        $projs = all_projects($selfProj, $PROJ_FILE, $GIT_ROOT);
+        $SELF_PROJECT['base_dir'] = __DIR__;
+        $projs = all_projects($SELF_PROJECT, $PROJ_FILE, $GIT_ROOT);
         if (!isset($projs[$idx]) || empty($projs[$idx]['base_dir'])) { echo json_encode(['ok' => false, 'error' => 'Project local directory not found']); exit; }
         $readme = rtrim($projs[$idx]['base_dir'], '/') . '/README.md';
         if (!is_file($readme)) { echo json_encode(['ok' => false, 'error' => 'No README.md found in ' . basename($projs[$idx]['base_dir'])]); exit; }
