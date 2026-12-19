@@ -409,6 +409,7 @@ if (isset($_GET['action'])) {
   .pager { padding: 8px 14px; }
   .donate-footer { margin-top: 10px !important; padding: 9px 14px !important; }
   .donate-footer svg { width: 52px; height: 52px; }
+#selfBar[style*="display:none"] { display: none !important; }
 </style>
 </head>
 <body>
@@ -416,7 +417,7 @@ if (isset($_GET['action'])) {
   <div class="header">
     <div class="title"><div style="display:flex;align-items:center;gap:8px;white-space:nowrap;"><h1>GitHub Project Pusher</h1><span id="verBadge" class="badge b-blue" style="font-size:0.78rem;padding:3px 9px;">v<?= htmlspecialchars(APP_VERSION) ?></span><span id="updMeta" style="font-size:0.76rem;color:#94a3b8;"></span></div><small id="tokMeta">Checking GitHub PAT status...</small></div>
     <div class="token-box">
-      <input type="password" id="patInput" onkeydown="if(event.key==='Enter'){event.preventDefault();saveToken();}" placeholder="Update GitHub PAT (hidden)">
+      <input type="password" id="patInput" onkeydown="if(event.key==='Enter'){event.preventDefault();saveToken();}" placeholder="Paste GitHub PAT (hidden)">
       <button onclick="saveToken()">Save PAT</button>
       <a class="btn" id="myReposBtn" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">My Repos</a>
       <a class="btn" id="renewPatBtn" href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer">Get / Renew PAT</a>
@@ -524,13 +525,13 @@ async function scanProjects(manual = false) {
   const btn = document.getElementById('refreshBtn'); btn.disabled = true; btn.textContent = 'Scanning...';
   try {
     const q = new URLSearchParams(window.location.search).get('test_expired') === '1' ? '&test_expired=1' : ''; const r = await fetch('?action=scan' + q); const d = await r.json();
-    if (!d.ok) { document.getElementById('tokMeta').innerHTML = `<span style="color:#f87171;">${d.error}</span>`; const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
+    if (!d.ok) { document.getElementById('selfBar').style.display = 'none'; document.getElementById('patInput').placeholder = 'Paste GitHub PAT (hidden)'; document.getElementById('projBody').innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">Enter and save your GitHub Personal Access Token above to scan repositories.</td></tr>'; document.getElementById('tokMeta').innerHTML = `<span style="color:#f87171;">${d.error}</span>`; const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
     let expTxt = 'No expiration header returned';
     if (d.expiration) {
       const expDate = new Date(d.expiration.replace(' ', 'T').replace(' UTC', 'Z')); const days = Math.ceil((expDate - new Date()) / 86400000);
       expTxt = 'Expires ' + expDate.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}) + ' (' + fmtNum(days) + ' days left)'; const rb = document.getElementById('renewPatBtn'); if (days <= 7) { rb.style.borderColor = '#f59e0b'; rb.style.color = '#fbbf24'; } else { rb.style.borderColor = '#334155'; rb.style.color = '#f8fafc'; }
     }
-    document.getElementById('tokMeta').innerHTML = 'Authenticated as <strong>' + d.user + '</strong> &bull; ' + expTxt; const mrb = document.getElementById('myReposBtn'); if (d.user) { mrb.href = ['https:', '', 'github.com', d.user + '?tab=repositories'].join('/'); mrb.style.display = 'inline-flex'; } else { mrb.style.display = 'none'; }
+    document.getElementById('patInput').placeholder = 'Update GitHub PAT (hidden)'; document.getElementById('tokMeta').innerHTML = 'Authenticated as <strong>' + d.user + '</strong> &bull; ' + expTxt; const mrb = document.getElementById('myReposBtn'); if (d.user) { mrb.href = ['https:', '', 'github.com', d.user + '?tab=repositories'].join('/'); mrb.style.display = 'inline-flex'; } else { mrb.style.display = 'none'; }
     cachedProjects = d.projects || [];
     const selfP = cachedProjects.find(x => x.idx === 0);
     const isOwner = d.user && selfP && selfP.repo.toLowerCase().startsWith(d.user.toLowerCase() + '/');
