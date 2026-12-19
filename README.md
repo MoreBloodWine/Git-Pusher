@@ -45,7 +45,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
   - **Strict Case-Sensitive `PUSHNOW` Confirmation Guard:** Prevents accidental pushes by requiring exact uppercase `PUSHNOW` before executing any upload.
   - **Hard Credential & Key Blocker:** Blocks `.env`, `.gh_pat`, private keys (`*.pem`, `*.key`), local `projects.json`, and scans file contents for GitHub PATs (`ghp_`, `github_pat_`), API keys (`sk-`, `AKIA`), and private key headers before any API call is sent.
   - **Syntax Validation:** Runs `php -l` on `.php` files and `json_decode` validation on `.json` files prior to upload.
-- **Alphabetical Sorting, A–Z Filter & Pagination:** Automatically sorts projects A–Z with a centered `All | # | A–Z` quick-filter bar and 7-per-page pagination (`First`, `Prev`, `Next`, `Last`).
+- **Alphabetical Sorting, A–Z Filter & Pagination:** Automatically sorts projects A–Z with a centered `All | # | A–Z` quick-filter bar and 10-per-page pagination (`First`, `Prev`, `Next`, `Last`).
 - **One-Click `README.md` Caution Banner Toggle:** Instantly prepend or strip a live-timestamped GitHub `[!CAUTION]` (`DO NOT USE — LIVE TESTING IN PROGRESS`) notice at the top of any repository's `README.md` directly from the dashboard.
 - **Owner-Scoped Self-Sync Bar:** Automatically displays a pinned Self-Sync bar when authenticated as the repository owner and hides itself for all other users.
 
