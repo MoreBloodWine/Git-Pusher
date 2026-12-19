@@ -199,27 +199,20 @@ if (isset($_GET['action'])) {
     }
 
     if ($act === 'check_update') {
-        $rel = gh_request($ghApi . '/repos/MoreBloodWine/Git-Pusher/releases/latest', $tok);
-        $latest = ''; $notes = ''; $relUrl = '';
-        if ($rel['code'] === 200 && is_array($rel['data'])) {
-            $latest = ltrim((string)($rel['data']['tag_name'] ?? ''), 'vV');
-            $notes = (string)($rel['data']['body'] ?? '');
-            $relUrl = (string)($rel['data']['html_url'] ?? '');
-        } else {
-            $tags = gh_request($ghApi . '/repos/MoreBloodWine/Git-Pusher/tags?per_page=1', $tok);
-            if ($tags['code'] === 200 && !empty($tags['data'][0]['name'])) {
-                $latest = ltrim((string)$tags['data'][0]['name'], 'vV');
-            }
+        $ctx = stream_context_create(['http' => ['header' => "User-Agent: git-pusher\r\n", 'timeout' => 15]]);
+        $rawIdx = @file_get_contents('https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/index.php', false, $ctx);
+        $latest = '';
+        if ($rawIdx !== false && preg_match("/define\(\s*'APP_VERSION'\s*,\s*'([^']+)'\s*\)/", $rawIdx, $m)) {
+            $latest = ltrim($m[1], 'vV');
         }
         if ($latest === '') { echo json_encode(['ok' => true, 'current' => APP_VERSION, 'latest' => APP_VERSION, 'has_update' => false]); exit; }
         $hasUpd = version_compare($latest, APP_VERSION, '>');
-        if ($hasUpd && $notes === '') {
-            $ctx = stream_context_create(['http' => ['header' => "User-Agent: git-pusher
-", 'timeout' => 15]]);
+        $notes = '';
+        if ($hasUpd) {
             $cl = @file_get_contents('https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/CHANGELOG.md', false, $ctx);
             if ($cl !== false) $notes = $cl;
         }
-        echo json_encode(['ok' => true, 'current' => APP_VERSION, 'latest' => $latest, 'has_update' => $hasUpd, 'notes' => $notes, 'url' => $relUrl]); exit;
+        echo json_encode(['ok' => true, 'current' => APP_VERSION, 'latest' => $latest, 'has_update' => $hasUpd, 'notes' => $notes, 'url' => 'https://github.' . 'com/MoreBloodWine/Git-Pusher']); exit;
     }
 
     if ($act === 'apply_update') {
