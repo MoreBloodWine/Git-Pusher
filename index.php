@@ -1,0 +1,671 @@
+<?php
+declare(strict_types=1);
+define('APP_VERSION', '1.0.0');
+$sysTz = trim(@file_get_contents('/etc/timezone') ?: 'America/New_York');
+@date_default_timezone_set($sysTz);
+
+$PAT_FILE = '/var/www/gh_pat';
+$PROJ_FILE = __DIR__ . '/projects.json';
+$GIT_ROOT = '/projects_git';
+$ENABLE_LINKER = strtolower(trim((string)getenv('ENABLE_REPO_LINKER'))) === 'true';
+
+$SELF_PROJECT = [
+    'name' => 'Git-Pusher',
+    'repo' => 'MoreBloodWine/Git-Pusher',
+    'branch' => 'main',
+    'launch_url' => '', 'base_dir' => __DIR__,
+    'files' => [
+        ['local' => __DIR__ . '/docker-compose.yml', 'remote' => 'docker-compose.yml'],
+        ['local' => __DIR__ . '/index.php', 'remote' => 'index.php'],
+        ['local' => __DIR__ . '/README.md', 'remote' => 'README.md'],
+        ['local' => __DIR__ . '/.gitignore', 'remote' => '.gitignore'],
+        ['local' => __DIR__ . '/projects.example.json', 'remote' => 'projects.example.json'],
+    ]
+];
+
+function load_pat(string $f): string { return is_file($f) ? trim((string)@file_get_contents($f)) : ''; }
+function gh_request(string $url, string $tok, string $method = 'GET', ?array $payload = null): array {
+    $headers = ["Authorization: token {$tok}", "Accept: application/vnd.github.v3+json", "User-Agent: git-pusher"];
+    $opts = ['http' => ['method' => $method, 'header' => implode("\r\n", $headers), 'ignore_errors' => true, 'timeout' => 15]];
+    if ($payload !== null) {
+        $headers[] = "Content-Type: application/json";
+        $opts['http']['header'] = implode("\r\n", $headers);
+        $opts['http']['content'] = json_encode($payload);
+    }
+    $raw = @file_get_contents($url, false, stream_context_create($opts));
+    $code = 0; $exp = ''; $scopes = null;
+    foreach (($http_response_header ?? []) as $h) {
+        if (preg_match('#^HTTP/\S+\s+(\d+)#', $h, $m)) $code = (int)$m[1];
+        if (stripos($h, 'GitHub-Authentication-Token-Expiration:') === 0) $exp = trim(substr($h, strlen('GitHub-Authentication-Token-Expiration:'))); if (stripos($h, 'X-OAuth-Scopes:') === 0) $scopes = trim(substr($h, strlen('X-OAuth-Scopes:')));
+    }
+    return ['code' => $code, 'data' => json_decode((string)$raw, true), 'expiration' => $exp, 'scopes' => $scopes];
+}
+
+function git_blob_sha(string $path): ?string {
+    if (!is_file($path)) return null;
+    $raw = (string)@file_get_contents($path);
+    return sha1("blob " . strlen($raw) . "\0" . $raw);
+}
+
+function blocked_filename(string $remote): ?string {
+    $base = strtolower(basename($remote));
+    if (in_array($base, ['.env', '.gh_pat', 'gh_pat', 'projects.json', '.git-credentials', 'id_rsa', 'id_ed25519'], true)) return $base;
+    if (preg_match('/\.(pem|key|p12|pfx|bak|secret)$/i', $base)) return $base;
+    return null;
+}
+
+function secret_scan(string $content): ?string {
+    if (preg_match('/(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gho_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/', $content, $m)) {
+        return substr($m[1], 0, 12) . '...';
+    }
+    return null;
+}
+
+function syntax_check(string $local, string $remote): ?string {
+    $ext = strtolower(pathinfo($remote, PATHINFO_EXTENSION));
+    if ($ext === 'php') {
+        $out = []; $rc = 0;
+        exec('php -l ' . escapeshellarg($local) . ' 2>&1', $out, $rc);
+        if ($rc !== 0) return implode(' ', $out);
+    } elseif ($ext === 'json') {
+        json_decode((string)file_get_contents($local));
+        if (json_last_error() !== JSON_ERROR_NONE) return 'Invalid JSON: ' . json_last_error_msg();
+    }
+    return null;
+}
+
+function discover_git_dir_files(string $dir): array {
+    $out = [];
+    if (!is_dir($dir)) return $out;
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS));
+    foreach ($it as $f) {
+        if (!$f->isFile()) continue;
+        $rel = ltrim(str_replace($dir, '', $f->getPathname()), '/');
+        if (strpos($rel, '.git/') === 0 || $rel === '.git') continue;
+        if (in_array(basename($rel), ['.env', '.gh_pat', 'projects.json', '.DS_Store'], true)) continue;
+        $out[] = ['local' => $f->getPathname(), 'remote' => $rel];
+    }
+    usort($out, fn($a, $b) => strcmp($a['remote'], $b['remote']));
+    return $out;
+}
+
+function detect_launch_port(string $dir): string {
+    foreach (['docker-compose.override.yml', 'docker-compose.yml', 'compose.yml'] as $cf) {
+        $fp = $dir . '/' . $cf;
+        if (!is_file($fp)) continue;
+        $txt = (string)file_get_contents($fp);
+        if (preg_match('/([0-9]{2,5}):[0-9]{2,5}/', $txt, $m)) {
+            $port = (int)$m[1];
+            if ($port > 0 && $port !== 8095) return (string)$port;
+        }
+    }
+    return '';
+}
+
+function all_projects(array $selfProj, string $projFile, string $gitRoot, array $ghRepos = []): array {
+    $saved = is_file($projFile) ? (json_decode((string)file_get_contents($projFile), true) ?: []) : [];
+    $knownRepos = array_column($saved, 'repo');
+    if (is_dir($gitRoot)) {
+        foreach ((@scandir($gitRoot) ?: []) as $entry) {
+            if ($entry[0] === '.') continue;
+            $sub = $gitRoot . '/' . $entry; $cfg = $sub . '/.git/config';
+            if (!is_dir($sub) || !is_file($cfg)) continue;
+            if (preg_match('#github\.com[:/]([^/\s]+/[^/\s\.]+)(?:\.git)?#', (string)file_get_contents($cfg), $m)) {
+                $repo = $m[1];
+                if (!in_array($repo, $knownRepos, true) && strcasecmp($repo, $selfProj['repo']) !== 0) {
+                    $saved[] = ['name' => explode('/', $repo)[1] ?? $entry, 'repo' => $repo, 'branch' => 'main', 'launch_url' => '', 'launch_port' => detect_launch_port($sub), 'base_dir' => $sub, 'files' => discover_git_dir_files($sub)];
+                    $knownRepos[] = $repo;
+                }
+            }
+        }
+    }
+    $gitDirs = [];
+    if (is_dir($gitRoot)) {
+        foreach ((@scandir($gitRoot) ?: []) as $e) {
+            if ($e[0] !== '.' && is_dir($gitRoot . '/' . $e)) $gitDirs[] = $e;
+        }
+    }
+    foreach ($ghRepos as $gr) {
+        $full = $gr['full_name'] ?? '';
+        $short = $gr['name'] ?? '';
+        if ($full === '' || $short === '' || in_array($full, $knownRepos, true) || strcasecmp($full, $selfProj['repo']) === 0 || strcasecmp($short, 'Git-Pusher') === 0) continue;
+        $matchedDir = null;
+        foreach ($gitDirs as $d) {
+            if (strcasecmp($d, $short) === 0 || strcasecmp($d, $short . '-git') === 0) { $matchedDir = $gitRoot . '/' . $d; break; }
+        }
+        if ($matchedDir === null) {
+            foreach ($gitDirs as $d) {
+                if (stripos($d, $short) !== false && stripos($d, 'Git-Pusher') === false) { $matchedDir = $gitRoot . '/' . $d; break; }
+            }
+        }
+        if ($matchedDir !== null) {
+            $saved[] = ['name' => $short, 'repo' => $full, 'branch' => $gr['default_branch'] ?? 'main', 'launch_url' => '', 'launch_port' => detect_launch_port($matchedDir), 'base_dir' => $matchedDir, 'files' => discover_git_dir_files($matchedDir)];
+        } else {
+            $saved[] = ['name' => $short, 'repo' => $full, 'branch' => $gr['default_branch'] ?? 'main', 'launch_url' => '', 'base_dir' => '', 'no_local' => true, 'files' => []];
+        }
+        $knownRepos[] = $full;
+    }
+    $selfProj['base_dir'] = __DIR__;
+    $selfProj['files'] = discover_git_dir_files(__DIR__);
+    return array_merge([$selfProj], $saved);
+}
+if (isset($_GET['action'])) {
+    @ini_set('display_errors', '0');
+    header('Content-Type: application/json');
+    $act = $_GET['action']; $tok = load_pat($PAT_FILE); $ghApi = 'https://api.' . 'github.' . 'com';
+
+    if ($act === 'save_token') {
+        $in = json_decode((string)file_get_contents('php://input'), true);
+        $newTok = trim((string)($in['token'] ?? ''));
+        if ($newTok === '') { echo json_encode(['ok' => false, 'error' => 'Token cannot be empty']); exit; }
+        $chk = gh_request($ghApi . '/user', $newTok);
+        if ($chk['code'] !== 200) { echo json_encode(['ok' => false, 'error' => 'Rejected: GitHub returned HTTP ' . $chk['code']]); exit; }
+        if ($chk['scopes'] !== null && !preg_match('/\b(repo|public_repo)\b/', $chk['scopes'])) {
+            echo json_encode(['ok' => false, 'error' => 'Rejected: PAT is missing the required "repo" scope — tick "repo" on GitHub and generate a new token.']); exit;
+        }
+        file_put_contents($PAT_FILE, $newTok); @chmod($PAT_FILE, 0600);
+        echo json_encode(['ok' => true, 'user' => $chk['data']['login'] ?? '', 'expiration' => $chk['expiration']]); exit;
+    }
+
+    if ($act === 'github_repos') {
+        if ($tok === '') { echo json_encode(['ok' => false, 'error' => 'No PAT configured']); exit; }
+        $r = gh_request($ghApi . '/user/repos?per_page=100&sort=updated', $tok);
+        if ($r['code'] !== 200) { echo json_encode(['ok' => false, 'error' => 'GitHub HTTP ' . $r['code']]); exit; }
+        $list = array_map(fn($rp) => ['full_name' => $rp['full_name'], 'name' => $rp['name'], 'branch' => $rp['default_branch'] ?? 'main'], $r['data'] ?? []);
+        echo json_encode(['ok' => true, 'repos' => $list]); exit;
+    }
+
+    if ($act === 'toggle_caution') {
+        $in = json_decode((string)file_get_contents('php://input'), true);
+        $idx = (int)($in['idx'] ?? -1);
+        $projs = all_projects($selfProj, $PROJ_FILE, $GIT_ROOT);
+        if (!isset($projs[$idx]) || empty($projs[$idx]['base_dir'])) { echo json_encode(['ok' => false, 'error' => 'Project local directory not found']); exit; }
+        $readme = rtrim($projs[$idx]['base_dir'], '/') . '/README.md';
+        if (!is_file($readme)) { echo json_encode(['ok' => false, 'error' => 'No README.md found in ' . basename($projs[$idx]['base_dir'])]); exit; }
+        $txt = (string)file_get_contents($readme);
+        if (preg_match('/^>\s*\[!CAUTION\].*?\n\n/s', $txt)) {
+            $txt = (string)preg_replace('/^>\s*\[!CAUTION\].*?\n\n/s', '', $txt, 1);
+            $state = 'removed';
+        } else {
+            $dt = new DateTime('now', new DateTimeZone('America/New_York'));
+            $stamp = $dt->format('Y-m-d h:i A T');
+            $banner = "> [!CAUTION]\n> **DO NOT USE — LIVE TESTING IN PROGRESS (Updated: {$stamp})** This repository is currently undergoing active live testing and deployment verification. Please wait until this notice is removed before cloning or installing.\n\n";
+            $txt = $banner . ltrim($txt);
+            $state = 'added';
+        }
+        file_put_contents($readme, $txt);
+        echo json_encode(['ok' => true, 'state' => $state]); exit;
+    }
+
+    if ($act === 'check_update') {
+        $rel = gh_request($ghApi . '/repos/MoreBloodWine/Git-Pusher/releases/latest', $tok);
+        if ($rel['code'] !== 200) {
+            echo json_encode(['ok' => true, 'current' => APP_VERSION, 'latest' => APP_VERSION, 'has_update' => false]); exit;
+        }
+        $j = json_decode($rel['body'], true) ?: [];
+        $latest = ltrim((string)($j['tag_name'] ?? APP_VERSION), 'vV');
+        $hasUpd = ($latest !== '' && version_compare($latest, APP_VERSION, '>'));
+        $notes = (string)($j['body'] ?? '');
+        if ($hasUpd && $notes === '') {
+            $cl = gh_request('https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/CHANGELOG.md', '');
+            if ($cl['code'] === 200) $notes = $cl['body'];
+        }
+        echo json_encode(['ok' => true, 'current' => APP_VERSION, 'latest' => $latest, 'has_update' => $hasUpd, 'notes' => $notes, 'url' => $j['html_url'] ?? '']); exit;
+    }
+
+    if ($act === 'apply_update') {
+        $rawBase = 'https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/';
+        $newIdx = gh_request($rawBase . 'index.php', '');
+        if ($newIdx['code'] !== 200 || strpos($newIdx['body'], 'APP_VERSION') === false) {
+            echo json_encode(['ok' => false, 'error' => 'Failed to download valid index.php from GitHub (HTTP ' . $newIdx['code'] . ')']); exit;
+        }
+        $tmp = sys_get_temp_dir() . '/git_pusher_upd_' . uniqid() . '.php';
+        file_put_contents($tmp, $newIdx['body']);
+        exec('php -l ' . escapeshellarg($tmp) . ' 2>&1', $out, $rc);
+        @unlink($tmp);
+        if ($rc !== 0) {
+            echo json_encode(['ok' => false, 'error' => 'Update aborted — downloaded index.php failed syntax check: ' . implode(' ', $out)]); exit;
+        }
+        file_put_contents(__DIR__ . '/index.php', $newIdx['body']);
+        foreach (['README.md', 'CHANGELOG.md', 'projects.example.json', 'LICENSE'] as $extra) {
+            $ef = gh_request($rawBase . $extra, '');
+            if ($ef['code'] === 200 && $ef['body'] !== '') @file_put_contents(__DIR__ . '/' . $extra, $ef['body']);
+        }
+        echo json_encode(['ok' => true]); exit;
+    }
+
+    if ($act === 'create_local') {
+        $in = json_decode((string)file_get_contents('php://input'), true);
+        $short = preg_replace('/[^A-Za-z0-9._-]/', '', trim((string)($in['name'] ?? '')));
+        if ($short === '') { echo json_encode(['ok' => false, 'error' => 'Invalid repository name']); exit; }
+        $target = rtrim($GIT_ROOT, '/') . '/' . $short . '-git';
+        $shots = $target . '/screenshots';
+        if (!is_dir($target) && !@mkdir($target, 0777, true)) { echo json_encode(['ok' => false, 'error' => 'Failed to create ' . $target]); exit; }
+        @chmod($target, 0777);
+        if (!is_dir($shots)) { @mkdir($shots, 0777, true); }
+        @chmod($shots, 0777);
+        echo json_encode(['ok' => true, 'created' => $short . '-git/screenshots']); exit;
+    }
+
+    if ($act === 'scan') {
+        if (($_GET['test_expired'] ?? '') === '1') { echo json_encode(['ok' => false, 'error' => 'GitHub HTTP 401 (Token expired or revoked)']); exit; }
+        if ($tok === '') { echo json_encode(['ok' => false, 'error' => 'No GitHub PAT configured']); exit; }
+        $reposRes = gh_request($ghApi . '/user/repos?per_page=100&affiliation=owner', $tok);
+        $ghRepos = ($reposRes['code'] === 200 && is_array($reposRes['data'])) ? $reposRes['data'] : [];
+        if ($tokExp === '' && ($reposRes['expiration'] ?? '') !== '') $tokExp = $reposRes['expiration'];
+        $projects = all_projects($SELF_PROJECT, $PROJ_FILE, $GIT_ROOT, $ghRepos);
+        $results = []; $tokExp = ''; $tokUser = '';
+        foreach ($projects as $idx => $p) {
+            $repo = $p['repo']; $branch = $p['branch'] ?? 'main';
+            $treeRes = gh_request("{$ghApi}/repos/{$repo}/git/trees/{$branch}?recursive=1", $tok);
+            if ($tokExp === '' && $treeRes['expiration'] !== '') $tokExp = $treeRes['expiration'];
+            if (!empty($p['no_local'])) {
+                $results[] = ['idx' => $idx, 'name' => $p['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => '', 'no_local' => true, 'total' => 0, 'changed' => 0, 'items' => []];
+                continue;
+            }
+            if ($treeRes['code'] !== 200 && $treeRes['code'] !== 409 && $treeRes['code'] !== 404) {
+                $results[] = ['idx' => $idx, 'name' => $p['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $p['launch_url'] ?? '', 'error' => 'GitHub HTTP ' . $treeRes['code'], 'total' => count($p['files']), 'changed' => 0, 'items' => []];
+                continue;
+            }
+            $remoteMap = [];
+            foreach (($treeRes['data']['tree'] ?? []) as $node) { if (($node['type'] ?? '') === 'blob') $remoteMap[$node['path']] = $node['sha']; }
+            $items = []; $changed = 0;
+            foreach ($p['files'] as $f) {
+                $loc = $f['local']; $rem = $f['remote'];
+                $lSha = git_blob_sha($loc); $rSha = $remoteMap[$rem] ?? null;
+                if ($lSha === null) { $state = 'MISSING_LOCAL_LOCAL'; }
+                elseif ($rSha === null) { $state = 'NEW'; $changed++; }
+                elseif ($lSha !== $rSha) { $state = 'MODIFIED'; $changed++; }
+                else { $state = 'MATCH'; }
+                $items[] = ['local' => $loc, 'remote' => $rem, 'state' => $state];
+            }
+            $hasCaution = is_file(rtrim($p['base_dir'] ?? '', '/') . '/README.md') && (bool)preg_match('/^>\s*\[!CAUTION\]/', (string)file_get_contents(rtrim($p['base_dir'], '/') . '/README.md'));
+            $results[] = ['idx' => $idx, 'name' => $p['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $p['launch_url'] ?? '', 'launch_port' => $p['launch_port'] ?? '', 'no_local' => false, 'has_caution' => $hasCaution, 'total' => count($p['files']), 'changed' => $changed, 'items' => $items];
+        }
+        $uRes = gh_request($ghApi . '/user', $tok);
+        if ($uRes['code'] === 200) { $tokUser = $uRes['data']['login'] ?? ''; if ($tokExp === '' && $uRes['expiration'] !== '') $tokExp = $uRes['expiration']; }
+        echo json_encode(['ok' => true, 'user' => $tokUser, 'expiration' => $tokExp, 'projects' => $results]); exit;
+    }
+
+    if ($act === 'push') {
+        $in = json_decode((string)file_get_contents('php://input'), true);
+        if (trim((string)($in['confirm'] ?? '')) !== 'PUSHNOW') { echo json_encode(['ok' => false, 'error' => 'Type PUSHNOW to confirm push.']); exit; }
+        $idx = (int)($in['idx'] ?? -1);
+        $msg = trim((string)($in['message'] ?? 'chore: Sync updated files')) ?: 'chore: Sync updated files';
+        $projects = all_projects($SELF_PROJECT, $PROJ_FILE, $GIT_ROOT);
+        if (!isset($projects[$idx])) { echo json_encode(['ok' => false, 'error' => 'Project not found']); exit; }
+        $p = $projects[$idx]; $repo = $p['repo']; $branch = $p['branch'] ?? 'main';
+        $treeRes = gh_request("{$ghApi}/repos/{$repo}/git/trees/{$branch}?recursive=1", $tok);
+        if ($treeRes['code'] !== 200) { echo json_encode(['ok' => false, 'error' => 'Failed to fetch repo tree: HTTP ' . $treeRes['code']]); exit; }
+        $remoteMap = [];
+        foreach (($treeRes['data']['tree'] ?? []) as $node) { if (($node['type'] ?? '') === 'blob') $remoteMap[$node['path']] = $node['sha']; }
+        $toPush = [];
+        foreach ($p['files'] as $f) {
+            $loc = $f['local']; $rem = $f['remote'];
+            if (!is_file($loc)) { echo json_encode(['ok' => false, 'error' => "Missing local file: {$loc}"]); exit; }
+            $lSha = git_blob_sha($loc); $rSha = $remoteMap[$rem] ?? null;
+            if ($lSha === $rSha) continue;
+            if ($blk = blocked_filename($rem)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Sensitive file ({$blk}) can never be pushed!"]); exit; }
+            $raw = (string)file_get_contents($loc);
+            if ($hit = secret_scan($raw)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Secret token ({$hit}) detected in {$rem}!"]); exit; }
+            if ($synErr = syntax_check($loc, $rem)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Syntax error in {$rem}: {$synErr}"]); exit; }
+            $toPush[] = ['local' => $loc, 'remote' => $rem, 'sha' => $rSha, 'raw' => $raw];
+        }
+        if (empty($toPush)) { echo json_encode(['ok' => true, 'pushed' => 0, 'details' => ['All tracked files already match GitHub!']]); exit; }
+        $details = [];
+        foreach ($toPush as $item) {
+            $payload = ['message' => $msg . ' (' . $item['remote'] . ')', 'content' => base64_encode($item['raw']), 'branch' => $branch];
+            if ($item['sha'] !== null) $payload['sha'] = $item['sha'];
+            $put = gh_request("{$ghApi}/repos/{$repo}/contents/{$item['remote']}", $tok, 'PUT', $payload);
+            if ($put['code'] !== 200 && $put['code'] !== 201) { echo json_encode(['ok' => false, 'error' => "Failed pushing {$item['remote']}: HTTP {$put['code']}"]); exit; }
+            $details[] = $item['remote'] . ' -> ' . substr((string)($put['data']['commit']['sha'] ?? ''), 0, 7);
+        }
+        echo json_encode(['ok' => true, 'pushed' => count($toPush), 'details' => $details]); exit;
+    }
+
+    if ($act === 'import_repo') {
+        $in = json_decode((string)file_get_contents('php://input'), true);
+        $repo = trim((string)($in['repo'] ?? '')); $branch = trim((string)($in['branch'] ?? 'main')) ?: 'main';
+        $launchUrl = trim((string)($in['launch_url'] ?? '')); $baseDir = rtrim(trim((string)($in['base_dir'] ?? '')), '/');
+        if ($repo === '' || $baseDir === '') { echo json_encode(['ok' => false, 'error' => 'Select a GitHub repository and enter its local folder path']); exit; }
+        $files = discover_git_dir_files($baseDir);
+        if (empty($files)) { echo json_encode(['ok' => false, 'error' => 'No tracked files found in ' . $baseDir]); exit; }
+        $saved = is_file($PROJ_FILE) ? (json_decode((string)file_get_contents($PROJ_FILE), true) ?: []) : [];
+        $saved[] = ['name' => explode('/', $repo)[1] ?? $repo, 'repo' => $repo, 'branch' => $branch, 'launch_url' => $launchUrl, 'base_dir' => $baseDir, 'files' => $files];
+        file_put_contents($PROJ_FILE, json_encode($saved, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+        echo json_encode(['ok' => true, 'count' => count($files)]); exit;
+    }
+}
+?>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitHub Project Pusher</title>
+<style>
+  :root { --bg:#0b0f17; --card:#111827; --border:#1f2937; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --green:#22c55e; --amber:#f59e0b; --red:#ef4444; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,sans-serif; padding:24px; }
+  .wrap { max-width:1100px; margin:0 auto; }
+  .header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:14px; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px 20px; margin-bottom:20px; }
+  .title h1 { margin:0; font-size:1.25rem; color:#f8fafc; }
+  .title small { color:var(--muted); font-size:0.82rem; }
+  .token-box { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  input[type=password], input[type=text], select { background:#0b0f17; border:1px solid #334155; color:var(--text); border-radius:6px; padding:7px 11px; font-size:0.85rem; }
+  button, a.btn { white-space:nowrap; background:#1e293b; color:#f8fafc; border:1px solid #334155; border-radius:6px; padding:0 13px; height:34px; line-height:1; font-family:inherit; font-size:0.84rem; font-weight:600; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; vertical-align:middle; }
+  button:hover:not(:disabled), a.btn:hover { border-color:var(--accent); }
+  button:disabled { opacity:0.55; cursor:not-allowed; }
+  button.primary { background:#0284c7; border-color:#0284c7; color:#fff; }
+  button.push-btn { background:#16a34a; border-color:#16a34a; color:#fff; }
+  button.push-btn:disabled { background:#1e293b; border-color:#334155; color:#64748b; opacity:1; }
+  .badge { white-space:nowrap; display:inline-block; padding:3px 9px; border-radius:999px; font-size:0.75rem; font-weight:600; }
+  .b-blue { background:rgba(59,130,246,.14); color:#60a5fa; border:1px solid rgba(59,130,246,.35); }
+  .b-green { background:rgba(34,197,94,.15); color:#4ade80; border:1px solid rgba(34,197,94,.35); }
+  .b-amber { background:rgba(245,158,11,.15); color:#fbbf24; border:1px solid rgba(245,158,11,.35); }
+  .b-red { background:rgba(239,68,68,.15); color:#f87171; border:1px solid rgba(239,68,68,.35); }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; margin-bottom:20px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { padding:13px 16px; text-align:left; border-bottom:1px solid var(--border); font-size:0.88rem; }
+  th { background:#0f172a; color:var(--muted); font-size:0.78rem; text-transform:uppercase; letter-spacing:.04em; }
+  tr:last-child td { border-bottom:none; }
+  .actions { display:flex; gap:8px; justify-content:flex-end; }
+  .banner { padding:11px 16px; border-radius:8px; margin-bottom:16px; font-size:0.86rem; display:none; }
+  .modal-bg { display:none; position:fixed; inset:0; background:rgba(0,0,0,.72); align-items:center; justify-content:center; padding:20px; z-index:50; }
+  .modal { background:var(--card); border:1px solid #334155; border-radius:10px; max-width:640px; width:100%; padding:20px; }
+  .file-list { max-height:260px; overflow-y:auto; background:#0b0f17; border:1px solid var(--border); border-radius:6px; padding:10px; margin-bottom:14px; font-family:monospace; font-size:0.8rem; }
+  .file-row { display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid #1e293b; }
+  .file-row:last-child { border-bottom:none; }
+  .alpha-bar { display:flex; flex-wrap:wrap; justify-content:center; gap:4px; padding:10px 16px; background:#0f172a; border-bottom:1px solid var(--border); }
+  .alpha-bar button { padding:4px 8px; font-size:0.76rem; min-width:28px; justify-content:center; }
+  .alpha-bar button.active { background:#0284c7; border-color:#0284c7; color:#fff; }
+  .pager { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; padding:11px 16px; background:#0f172a; border-top:1px solid var(--border); font-size:0.83rem; color:var(--muted); }
+  .pager-btns { display:flex; gap:6px; align-items:center; }
+  tr.dim-row td:nth-child(-n+4) { opacity: 0.52; }
+  .donate-footer { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:22px; padding:14px 18px; background:var(--card); border:1px solid var(--border); border-radius:10px; font-size:0.82rem; color:var(--muted); }
+  .donate-addr { font-family:monospace; font-size:0.82rem; color:#e2e8f0; word-break:break-all; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="title"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><h1>GitHub Project Pusher</h1><span id="verBadge" class="badge b-blue" style="font-size:0.78rem;padding:3px 9px;">v<?= htmlspecialchars(APP_VERSION) ?></span><span id="updMeta" style="font-size:0.76rem;color:#94a3b8;"></span></div><small id="tokMeta">Checking GitHub PAT status...</small></div>
+    <div class="token-box">
+      <input type="password" id="patInput" onkeydown="if(event.key==='Enter'){event.preventDefault();saveToken();}" placeholder="Update GitHub PAT (hidden)">
+      <button onclick="saveToken()">Save PAT</button>
+      <a class="btn" id="myReposBtn" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">My Repos</a>
+      <a class="btn" id="renewPatBtn" href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer">Get / Renew PAT</a>
+      <button class="primary" id="refreshBtn" onclick="scanProjects(true)">Refresh Scan</button>
+      <?php if ($ENABLE_LINKER): ?><button onclick="openAddModal()">+ Link GitHub Repo</button><?php endif; ?>
+    </div>
+  </div>
+  <div id="banner" class="banner"></div>
+  <div id="selfBar" class="header" style="display:none;padding:12px 20px;margin-bottom:16px;border-color:#1e3a5f;">
+    <div style="font-size:.88rem;"><strong style="color:#38bdf8;">Self-Sync:</strong> <span id="selfMeta">Checking Git-Pusher...</span></div>
+    <div class="actions" id="selfActions"></div>
+  </div>
+  <div class="card">
+    <div class="alpha-bar" id="alphaBar"></div>
+    <table>
+      <thead><tr><th>Project Name</th><th>Repository</th><th>Tracked Files</th><th>Sync Status</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody id="projBody"><tr><td colspan="5" style="color:#94a3b8;text-align:center;padding:24px;">Scanning projects against GitHub...</td></tr></tbody>
+    </table>
+    <div class="pager" id="pagerBar">
+      <span id="pagerInfo">Showing 0 projects</span>
+      <div class="pager-btns">
+        <button id="pgFirst" onclick="setPage(1)">First</button>
+        <button id="pgPrev" onclick="setPage(curPage - 1)">Prev</button>
+        <span id="pgLabel" style="padding:0 6px;color:#e2e8f0;font-weight:600;">Page 1 / 1</span>
+        <button id="pgNext" onclick="setPage(curPage + 1)">Next</button>
+        <button id="pgLast" onclick="setPage(totalPages)">Last</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="modal-bg" id="pushModal" onclick="if(event.target===this)closeModal('pushModal')">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><h3 id="modalTitle" style="margin:0;font-size:1.05rem;">Project Files</h3><button onclick="closeModal('pushModal')">Close</button></div>
+    <div class="file-list" id="modalFiles"></div>
+    <div id="pushControls">
+      <input type="text" id="commitMsg" style="width:100%;margin-bottom:10px;" placeholder="Commit message (e.g., docs: Update README)">
+      <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;">
+        <input type="text" id="confirmInput" style="flex:1;border-color:#f59e0b;" placeholder="Type PUSHNOW to enable push" oninput="togglePushConfirm()">
+        <button class="push-btn" id="confirmPushBtn" disabled onclick="executePush()">Run Checks &amp; Push Changed Files</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="modal-bg" id="addModal" onclick="if(event.target===this)closeModal('addModal')">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><h3 style="margin:0;font-size:1.05rem;">Link Repository from Your GitHub Profile</h3><button onclick="closeModal('addModal')">Close</button></div>
+    <p style="color:#94a3b8;font-size:.82rem;margin:0 0 12px;">Repos inside <code>/volume1/docker/_git</code> auto-discover automatically. Use this to link any other local folder to one of your GitHub repos:</p>
+    <div style="display:grid;gap:10px;margin-bottom:14px;">
+      <select id="ghRepoSelect"><option value="">Loading repositories from your GitHub profile...</option></select>
+      <input type="text" id="addBase" placeholder="Local Folder Path (e.g., /volume1/docker/_git/MyRepo-git)">
+      <input type="text" id="addLaunch" placeholder="Optional Launch URL (e.g., http://192.168.1.35:8090)">
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;"><button onclick="closeModal('addModal')">Cancel</button><button class="primary" onclick="saveProject()">Auto-Index &amp; Link Repo</button></div>
+  </div>
+</div>
+  
+  <div class="donate-footer" style="max-width:1100px;margin:18px auto 0;">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" width="64" height="64" shape-rendering="crispEdges" style="background:#fff;border-radius:6px;padding:2px;flex-shrink:0;"><g fill="#0f172a"><rect x="2" y="2" width="1" height="1"/><rect x="3" y="2" width="1" height="1"/><rect x="4" y="2" width="1" height="1"/><rect x="5" y="2" width="1" height="1"/><rect x="6" y="2" width="1" height="1"/><rect x="7" y="2" width="1" height="1"/><rect x="8" y="2" width="1" height="1"/><rect x="11" y="2" width="1" height="1"/><rect x="14" y="2" width="1" height="1"/><rect x="16" y="2" width="1" height="1"/><rect x="21" y="2" width="1" height="1"/><rect x="22" y="2" width="1" height="1"/><rect x="24" y="2" width="1" height="1"/><rect x="25" y="2" width="1" height="1"/><rect x="26" y="2" width="1" height="1"/><rect x="27" y="2" width="1" height="1"/><rect x="28" y="2" width="1" height="1"/><rect x="29" y="2" width="1" height="1"/><rect x="30" y="2" width="1" height="1"/><rect x="2" y="3" width="1" height="1"/><rect x="8" y="3" width="1" height="1"/><rect x="12" y="3" width="1" height="1"/><rect x="13" y="3" width="1" height="1"/><rect x="14" y="3" width="1" height="1"/><rect x="16" y="3" width="1" height="1"/><rect x="17" y="3" width="1" height="1"/><rect x="18" y="3" width="1" height="1"/><rect x="20" y="3" width="1" height="1"/><rect x="21" y="3" width="1" height="1"/><rect x="22" y="3" width="1" height="1"/><rect x="24" y="3" width="1" height="1"/><rect x="30" y="3" width="1" height="1"/><rect x="2" y="4" width="1" height="1"/><rect x="4" y="4" width="1" height="1"/><rect x="5" y="4" width="1" height="1"/><rect x="6" y="4" width="1" height="1"/><rect x="8" y="4" width="1" height="1"/><rect x="10" y="4" width="1" height="1"/><rect x="11" y="4" width="1" height="1"/><rect x="12" y="4" width="1" height="1"/><rect x="14" y="4" width="1" height="1"/><rect x="16" y="4" width="1" height="1"/><rect x="21" y="4" width="1" height="1"/><rect x="22" y="4" width="1" height="1"/><rect x="24" y="4" width="1" height="1"/><rect x="26" y="4" width="1" height="1"/><rect x="27" y="4" width="1" height="1"/><rect x="28" y="4" width="1" height="1"/><rect x="30" y="4" width="1" height="1"/><rect x="2" y="5" width="1" height="1"/><rect x="4" y="5" width="1" height="1"/><rect x="5" y="5" width="1" height="1"/><rect x="6" y="5" width="1" height="1"/><rect x="8" y="5" width="1" height="1"/><rect x="11" y="5" width="1" height="1"/><rect x="12" y="5" width="1" height="1"/><rect x="13" y="5" width="1" height="1"/><rect x="16" y="5" width="1" height="1"/><rect x="17" y="5" width="1" height="1"/><rect x="19" y="5" width="1" height="1"/><rect x="20" y="5" width="1" height="1"/><rect x="21" y="5" width="1" height="1"/><rect x="24" y="5" width="1" height="1"/><rect x="26" y="5" width="1" height="1"/><rect x="27" y="5" width="1" height="1"/><rect x="28" y="5" width="1" height="1"/><rect x="30" y="5" width="1" height="1"/><rect x="2" y="6" width="1" height="1"/><rect x="4" y="6" width="1" height="1"/><rect x="5" y="6" width="1" height="1"/><rect x="6" y="6" width="1" height="1"/><rect x="8" y="6" width="1" height="1"/><rect x="12" y="6" width="1" height="1"/><rect x="16" y="6" width="1" height="1"/><rect x="17" y="6" width="1" height="1"/><rect x="20" y="6" width="1" height="1"/><rect x="21" y="6" width="1" height="1"/><rect x="24" y="6" width="1" height="1"/><rect x="26" y="6" width="1" height="1"/><rect x="27" y="6" width="1" height="1"/><rect x="28" y="6" width="1" height="1"/><rect x="30" y="6" width="1" height="1"/><rect x="2" y="7" width="1" height="1"/><rect x="8" y="7" width="1" height="1"/><rect x="11" y="7" width="1" height="1"/><rect x="16" y="7" width="1" height="1"/><rect x="17" y="7" width="1" height="1"/><rect x="18" y="7" width="1" height="1"/><rect x="19" y="7" width="1" height="1"/><rect x="20" y="7" width="1" height="1"/><rect x="21" y="7" width="1" height="1"/><rect x="24" y="7" width="1" height="1"/><rect x="30" y="7" width="1" height="1"/><rect x="2" y="8" width="1" height="1"/><rect x="3" y="8" width="1" height="1"/><rect x="4" y="8" width="1" height="1"/><rect x="5" y="8" width="1" height="1"/><rect x="6" y="8" width="1" height="1"/><rect x="7" y="8" width="1" height="1"/><rect x="8" y="8" width="1" height="1"/><rect x="10" y="8" width="1" height="1"/><rect x="12" y="8" width="1" height="1"/><rect x="14" y="8" width="1" height="1"/><rect x="16" y="8" width="1" height="1"/><rect x="18" y="8" width="1" height="1"/><rect x="20" y="8" width="1" height="1"/><rect x="22" y="8" width="1" height="1"/><rect x="24" y="8" width="1" height="1"/><rect x="25" y="8" width="1" height="1"/><rect x="26" y="8" width="1" height="1"/><rect x="27" y="8" width="1" height="1"/><rect x="28" y="8" width="1" height="1"/><rect x="29" y="8" width="1" height="1"/><rect x="30" y="8" width="1" height="1"/><rect x="10" y="9" width="1" height="1"/><rect x="11" y="9" width="1" height="1"/><rect x="12" y="9" width="1" height="1"/><rect x="14" y="9" width="1" height="1"/><rect x="15" y="9" width="1" height="1"/><rect x="17" y="9" width="1" height="1"/><rect x="19" y="9" width="1" height="1"/><rect x="2" y="10" width="1" height="1"/><rect x="3" y="10" width="1" height="1"/><rect x="4" y="10" width="1" height="1"/><rect x="6" y="10" width="1" height="1"/><rect x="7" y="10" width="1" height="1"/><rect x="8" y="10" width="1" height="1"/><rect x="9" y="10" width="1" height="1"/><rect x="10" y="10" width="1" height="1"/><rect x="12" y="10" width="1" height="1"/><rect x="13" y="10" width="1" height="1"/><rect x="15" y="10" width="1" height="1"/><rect x="16" y="10" width="1" height="1"/><rect x="19" y="10" width="1" height="1"/><rect x="20" y="10" width="1" height="1"/><rect x="22" y="10" width="1" height="1"/><rect x="23" y="10" width="1" height="1"/><rect x="24" y="10" width="1" height="1"/><rect x="28" y="10" width="1" height="1"/><rect x="3" y="11" width="1" height="1"/><rect x="4" y="11" width="1" height="1"/><rect x="6" y="11" width="1" height="1"/><rect x="9" y="11" width="1" height="1"/><rect x="12" y="11" width="1" height="1"/><rect x="13" y="11" width="1" height="1"/><rect x="15" y="11" width="1" height="1"/><rect x="16" y="11" width="1" height="1"/><rect x="19" y="11" width="1" height="1"/><rect x="20" y="11" width="1" height="1"/><rect x="21" y="11" width="1" height="1"/><rect x="22" y="11" width="1" height="1"/><rect x="24" y="11" width="1" height="1"/><rect x="25" y="11" width="1" height="1"/><rect x="27" y="11" width="1" height="1"/><rect x="30" y="11" width="1" height="1"/><rect x="2" y="12" width="1" height="1"/><rect x="3" y="12" width="1" height="1"/><rect x="5" y="12" width="1" height="1"/><rect x="7" y="12" width="1" height="1"/><rect x="8" y="12" width="1" height="1"/><rect x="11" y="12" width="1" height="1"/><rect x="15" y="12" width="1" height="1"/><rect x="16" y="12" width="1" height="1"/><rect x="25" y="12" width="1" height="1"/><rect x="26" y="12" width="1" height="1"/><rect x="28" y="12" width="1" height="1"/><rect x="30" y="12" width="1" height="1"/><rect x="3" y="13" width="1" height="1"/><rect x="13" y="13" width="1" height="1"/><rect x="15" y="13" width="1" height="1"/><rect x="16" y="13" width="1" height="1"/><rect x="19" y="13" width="1" height="1"/><rect x="23" y="13" width="1" height="1"/><rect x="25" y="13" width="1" height="1"/><rect x="27" y="13" width="1" height="1"/><rect x="29" y="13" width="1" height="1"/><rect x="30" y="13" width="1" height="1"/><rect x="2" y="14" width="1" height="1"/><rect x="3" y="14" width="1" height="1"/><rect x="5" y="14" width="1" height="1"/><rect x="8" y="14" width="1" height="1"/><rect x="9" y="14" width="1" height="1"/><rect x="10" y="14" width="1" height="1"/><rect x="14" y="14" width="1" height="1"/><rect x="15" y="14" width="1" height="1"/><rect x="16" y="14" width="1" height="1"/><rect x="18" y="14" width="1" height="1"/><rect x="24" y="14" width="1" height="1"/><rect x="26" y="14" width="1" height="1"/><rect x="27" y="14" width="1" height="1"/><rect x="29" y="14" width="1" height="1"/><rect x="30" y="14" width="1" height="1"/><rect x="5" y="15" width="1" height="1"/><rect x="6" y="15" width="1" height="1"/><rect x="11" y="15" width="1" height="1"/><rect x="13" y="15" width="1" height="1"/><rect x="14" y="15" width="1" height="1"/><rect x="15" y="15" width="1" height="1"/><rect x="16" y="15" width="1" height="1"/><rect x="18" y="15" width="1" height="1"/><rect x="19" y="15" width="1" height="1"/><rect x="24" y="15" width="1" height="1"/><rect x="27" y="15" width="1" height="1"/><rect x="30" y="15" width="1" height="1"/><rect x="2" y="16" width="1" height="1"/><rect x="4" y="16" width="1" height="1"/><rect x="5" y="16" width="1" height="1"/><rect x="7" y="16" width="1" height="1"/><rect x="8" y="16" width="1" height="1"/><rect x="9" y="16" width="1" height="1"/><rect x="11" y="16" width="1" height="1"/><rect x="12" y="16" width="1" height="1"/><rect x="13" y="16" width="1" height="1"/><rect x="14" y="16" width="1" height="1"/><rect x="15" y="16" width="1" height="1"/><rect x="16" y="16" width="1" height="1"/><rect x="19" y="16" width="1" height="1"/><rect x="20" y="16" width="1" height="1"/><rect x="24" y="16" width="1" height="1"/><rect x="28" y="16" width="1" height="1"/><rect x="30" y="16" width="1" height="1"/><rect x="6" y="17" width="1" height="1"/><rect x="9" y="17" width="1" height="1"/><rect x="10" y="17" width="1" height="1"/><rect x="11" y="17" width="1" height="1"/><rect x="14" y="17" width="1" height="1"/><rect x="15" y="17" width="1" height="1"/><rect x="16" y="17" width="1" height="1"/><rect x="18" y="17" width="1" height="1"/><rect x="19" y="17" width="1" height="1"/><rect x="20" y="17" width="1" height="1"/><rect x="21" y="17" width="1" height="1"/><rect x="24" y="17" width="1" height="1"/><rect x="27" y="17" width="1" height="1"/><rect x="29" y="17" width="1" height="1"/><rect x="2" y="18" width="1" height="1"/><rect x="3" y="18" width="1" height="1"/><rect x="4" y="18" width="1" height="1"/><rect x="6" y="18" width="1" height="1"/><rect x="7" y="18" width="1" height="1"/><rect x="8" y="18" width="1" height="1"/><rect x="11" y="18" width="1" height="1"/><rect x="13" y="18" width="1" height="1"/><rect x="15" y="18" width="1" height="1"/><rect x="16" y="18" width="1" height="1"/><rect x="19" y="18" width="1" height="1"/><rect x="20" y="18" width="1" height="1"/><rect x="23" y="18" width="1" height="1"/><rect x="24" y="18" width="1" height="1"/><rect x="26" y="18" width="1" height="1"/><rect x="27" y="18" width="1" height="1"/><rect x="3" y="19" width="1" height="1"/><rect x="5" y="19" width="1" height="1"/><rect x="6" y="19" width="1" height="1"/><rect x="9" y="19" width="1" height="1"/><rect x="13" y="19" width="1" height="1"/><rect x="15" y="19" width="1" height="1"/><rect x="16" y="19" width="1" height="1"/><rect x="19" y="19" width="1" height="1"/><rect x="20" y="19" width="1" height="1"/><rect x="23" y="19" width="1" height="1"/><rect x="24" y="19" width="1" height="1"/><rect x="30" y="19" width="1" height="1"/><rect x="2" y="20" width="1" height="1"/><rect x="4" y="20" width="1" height="1"/><rect x="5" y="20" width="1" height="1"/><rect x="7" y="20" width="1" height="1"/><rect x="8" y="20" width="1" height="1"/><rect x="10" y="20" width="1" height="1"/><rect x="11" y="20" width="1" height="1"/><rect x="12" y="20" width="1" height="1"/><rect x="15" y="20" width="1" height="1"/><rect x="20" y="20" width="1" height="1"/><rect x="24" y="20" width="1" height="1"/><rect x="25" y="20" width="1" height="1"/><rect x="26" y="20" width="1" height="1"/><rect x="27" y="20" width="1" height="1"/><rect x="28" y="20" width="1" height="1"/><rect x="29" y="20" width="1" height="1"/><rect x="30" y="20" width="1" height="1"/><rect x="3" y="21" width="1" height="1"/><rect x="10" y="21" width="1" height="1"/><rect x="11" y="21" width="1" height="1"/><rect x="12" y="21" width="1" height="1"/><rect x="13" y="21" width="1" height="1"/><rect x="15" y="21" width="1" height="1"/><rect x="17" y="21" width="1" height="1"/><rect x="19" y="21" width="1" height="1"/><rect x="20" y="21" width="1" height="1"/><rect x="21" y="21" width="1" height="1"/><rect x="29" y="21" width="1" height="1"/><rect x="2" y="22" width="1" height="1"/><rect x="4" y="22" width="1" height="1"/><rect x="5" y="22" width="1" height="1"/><rect x="8" y="22" width="1" height="1"/><rect x="12" y="22" width="1" height="1"/><rect x="14" y="22" width="1" height="1"/><rect x="15" y="22" width="1" height="1"/><rect x="16" y="22" width="1" height="1"/><rect x="21" y="22" width="1" height="1"/><rect x="22" y="22" width="1" height="1"/><rect x="23" y="22" width="1" height="1"/><rect x="24" y="22" width="1" height="1"/><rect x="25" y="22" width="1" height="1"/><rect x="26" y="22" width="1" height="1"/><rect x="30" y="22" width="1" height="1"/><rect x="13" y="23" width="1" height="1"/><rect x="14" y="23" width="1" height="1"/><rect x="15" y="23" width="1" height="1"/><rect x="16" y="23" width="1" height="1"/><rect x="19" y="23" width="1" height="1"/><rect x="22" y="23" width="1" height="1"/><rect x="26" y="23" width="1" height="1"/><rect x="27" y="23" width="1" height="1"/><rect x="30" y="23" width="1" height="1"/><rect x="2" y="24" width="1" height="1"/><rect x="3" y="24" width="1" height="1"/><rect x="4" y="24" width="1" height="1"/><rect x="5" y="24" width="1" height="1"/><rect x="6" y="24" width="1" height="1"/><rect x="7" y="24" width="1" height="1"/><rect x="8" y="24" width="1" height="1"/><rect x="10" y="24" width="1" height="1"/><rect x="13" y="24" width="1" height="1"/><rect x="14" y="24" width="1" height="1"/><rect x="16" y="24" width="1" height="1"/><rect x="18" y="24" width="1" height="1"/><rect x="19" y="24" width="1" height="1"/><rect x="20" y="24" width="1" height="1"/><rect x="21" y="24" width="1" height="1"/><rect x="22" y="24" width="1" height="1"/><rect x="24" y="24" width="1" height="1"/><rect x="26" y="24" width="1" height="1"/><rect x="30" y="24" width="1" height="1"/><rect x="2" y="25" width="1" height="1"/><rect x="8" y="25" width="1" height="1"/><rect x="10" y="25" width="1" height="1"/><rect x="14" y="25" width="1" height="1"/><rect x="15" y="25" width="1" height="1"/><rect x="18" y="25" width="1" height="1"/><rect x="19" y="25" width="1" height="1"/><rect x="20" y="25" width="1" height="1"/><rect x="21" y="25" width="1" height="1"/><rect x="22" y="25" width="1" height="1"/><rect x="26" y="25" width="1" height="1"/><rect x="27" y="25" width="1" height="1"/><rect x="29" y="25" width="1" height="1"/><rect x="30" y="25" width="1" height="1"/><rect x="2" y="26" width="1" height="1"/><rect x="4" y="26" width="1" height="1"/><rect x="5" y="26" width="1" height="1"/><rect x="6" y="26" width="1" height="1"/><rect x="8" y="26" width="1" height="1"/><rect x="10" y="26" width="1" height="1"/><rect x="11" y="26" width="1" height="1"/><rect x="13" y="26" width="1" height="1"/><rect x="16" y="26" width="1" height="1"/><rect x="19" y="26" width="1" height="1"/><rect x="22" y="26" width="1" height="1"/><rect x="23" y="26" width="1" height="1"/><rect x="24" y="26" width="1" height="1"/><rect x="25" y="26" width="1" height="1"/><rect x="26" y="26" width="1" height="1"/><rect x="27" y="26" width="1" height="1"/><rect x="2" y="27" width="1" height="1"/><rect x="4" y="27" width="1" height="1"/><rect x="5" y="27" width="1" height="1"/><rect x="6" y="27" width="1" height="1"/><rect x="8" y="27" width="1" height="1"/><rect x="13" y="27" width="1" height="1"/><rect x="19" y="27" width="1" height="1"/><rect x="21" y="27" width="1" height="1"/><rect x="22" y="27" width="1" height="1"/><rect x="23" y="27" width="1" height="1"/><rect x="25" y="27" width="1" height="1"/><rect x="26" y="27" width="1" height="1"/><rect x="29" y="27" width="1" height="1"/><rect x="30" y="27" width="1" height="1"/><rect x="2" y="28" width="1" height="1"/><rect x="4" y="28" width="1" height="1"/><rect x="5" y="28" width="1" height="1"/><rect x="6" y="28" width="1" height="1"/><rect x="8" y="28" width="1" height="1"/><rect x="10" y="28" width="1" height="1"/><rect x="12" y="28" width="1" height="1"/><rect x="15" y="28" width="1" height="1"/><rect x="18" y="28" width="1" height="1"/><rect x="19" y="28" width="1" height="1"/><rect x="20" y="28" width="1" height="1"/><rect x="21" y="28" width="1" height="1"/><rect x="22" y="28" width="1" height="1"/><rect x="23" y="28" width="1" height="1"/><rect x="25" y="28" width="1" height="1"/><rect x="26" y="28" width="1" height="1"/><rect x="30" y="28" width="1" height="1"/><rect x="2" y="29" width="1" height="1"/><rect x="8" y="29" width="1" height="1"/><rect x="10" y="29" width="1" height="1"/><rect x="11" y="29" width="1" height="1"/><rect x="12" y="29" width="1" height="1"/><rect x="13" y="29" width="1" height="1"/><rect x="18" y="29" width="1" height="1"/><rect x="19" y="29" width="1" height="1"/><rect x="20" y="29" width="1" height="1"/><rect x="22" y="29" width="1" height="1"/><rect x="25" y="29" width="1" height="1"/><rect x="26" y="29" width="1" height="1"/><rect x="27" y="29" width="1" height="1"/><rect x="29" y="29" width="1" height="1"/><rect x="2" y="30" width="1" height="1"/><rect x="3" y="30" width="1" height="1"/><rect x="4" y="30" width="1" height="1"/><rect x="5" y="30" width="1" height="1"/><rect x="6" y="30" width="1" height="1"/><rect x="7" y="30" width="1" height="1"/><rect x="8" y="30" width="1" height="1"/><rect x="10" y="30" width="1" height="1"/><rect x="14" y="30" width="1" height="1"/><rect x="19" y="30" width="1" height="1"/><rect x="20" y="30" width="1" height="1"/><rect x="22" y="30" width="1" height="1"/><rect x="24" y="30" width="1" height="1"/><rect x="26" y="30" width="1" height="1"/><rect x="27" y="30" width="1" height="1"/><rect x="29" y="30" width="1" height="1"/><rect x="30" y="30" width="1" height="1"/></g></svg>
+    <div style="display:flex;flex-direction:column;gap:5px;">
+      <div style="font-size:0.78rem;color:#94a3b8;">If you find this tool useful, please consider a donation (ETH):</div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+        <span class="donate-addr" id="ethAddr">0x6005b62eFA83a46913Bc7D4C1Cc6617c1eFf3360</span>
+        <button id="copyEthBtn" style="height:26px;padding:0 10px;font-size:0.76rem;" onclick="copyEthAddr(this)">Click to Copy</button>
+      </div>
+    </div>
+  </div>
+  <div id="updModal" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,.82);z-index:60;align-items:center;justify-content:center;padding:16px;">
+    <div style="background:var(--card);border:1px solid var(--border);border-radius:12px;max-width:620px;width:100%;padding:20px;box-shadow:0 20px 45px rgba(0,0,0,.55);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h3 id="updModalTitle" style="margin:0;font-size:1.05rem;">Update Available</h3>
+        <button onclick="document.getElementById('updModal').style.display='none'">Close</button>
+      </div>
+      <div style="font-size:0.82rem;color:#94a3b8;margin-bottom:10px;">Your <code>.gh_pat</code> token and <code>projects.json</code> config are preserved automatically.</div>
+      <pre id="updNotes" style="background:#0b1120;border:1px solid var(--border);border-radius:8px;padding:12px;max-height:260px;overflow:auto;font-size:0.78rem;color:#e2e8f0;white-space:pre-wrap;margin:0 0 14px;"></pre>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button onclick="document.getElementById('updModal').style.display='none'">Cancel</button>
+        <button id="applyUpdBtn" class="primary" onclick="applyAppUpdate()">Install Update &amp; Reload</button>
+      </div>
+    </div>
+  </div>
+<script>
+function copyEthAddr(btn) {
+  const addr = '0x6005b62eFA83a46913Bc7D4C1Cc6617c1eFf3360';
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(addr); }
+  else { const t = document.createElement('textarea'); t.value = addr; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+  btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Click to Copy', 2000);
+}
+let cachedProjects = []; let activeIdx = -1; let activeLetter = 'ALL'; let curPage = 1; let totalPages = 1; const PAGE_SIZE = 7;
+function fmtNum(n) { return Number(n).toLocaleString('en-US'); }
+function showBanner(msg, ok = true) {
+  const b = document.getElementById('banner'); b.style.display = 'block';
+  b.style.background = ok ? 'rgba(34,197,94,.14)' : 'rgba(239,68,68,.15)';
+  b.style.border = ok ? '1px solid rgba(34,197,94,.4)' : '1px solid rgba(239,68,68,.4)';
+  b.style.color = ok ? '#4ade80' : '#fca5a5'; b.textContent = msg;
+}
+async function saveToken() {
+  const token = document.getElementById('patInput').value.trim(); if (!token) return;
+  const r = await fetch('?action=save_token', { method:'POST', body: JSON.stringify({token}) });
+  const d = await r.json(); document.getElementById('patInput').value = '';
+  if (!d.ok) { const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
+  showBanner('Saved PAT for ' + d.user, true); document.getElementById('renewPatBtn').href = ['https:', '', 'github.com', 'settings', 'tokens'].join('/');
+function openUpdModal() {
+  const u = window._updData || {};
+  document.getElementById('updModalTitle').textContent = `Update GitHub Project Pusher (v${u.current} → v${u.latest})`;
+  document.getElementById('updNotes').textContent = u.notes || 'New release available on GitHub.';
+  document.getElementById('updModal').style.display = 'flex';
+}
+async function applyAppUpdate() {
+  const btn = document.getElementById('applyUpdBtn'); btn.disabled = true; btn.textContent = 'Installing Update...';
+  try {
+    const r = await fetch('?action=apply_update', { method: 'POST' });
+    const d = await r.json();
+    if (!d.ok) { alert('Update Failed:\n\n' + d.error); return; }
+    document.getElementById('updModal').style.display = 'none';
+    showBanner('Updated successfully! Reloading dashboard...', true);
+    setTimeout(() => window.location.reload(), 900);
+  } finally { btn.disabled = false; btn.textContent = 'Install Update & Reload'; }
+}
+scanProjects(false);
+}
+async function scanProjects(manual = false) {
+  const btn = document.getElementById('refreshBtn'); btn.disabled = true; btn.textContent = 'Scanning...';
+  try {
+    const q = new URLSearchParams(window.location.search).get('test_expired') === '1' ? '&test_expired=1' : ''; const r = await fetch('?action=scan' + q); const d = await r.json();
+    if (!d.ok) { document.getElementById('tokMeta').innerHTML = `<span style="color:#f87171;">${d.error}</span>`; const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
+    let expTxt = 'No expiration header returned';
+    if (d.expiration) {
+      const expDate = new Date(d.expiration.replace(' ', 'T').replace(' UTC', 'Z')); const days = Math.ceil((expDate - new Date()) / 86400000);
+      expTxt = 'Expires ' + expDate.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}) + ' (' + fmtNum(days) + ' days left)'; const rb = document.getElementById('renewPatBtn'); if (days <= 7) { rb.style.borderColor = '#f59e0b'; rb.style.color = '#fbbf24'; } else { rb.style.borderColor = '#334155'; rb.style.color = '#f8fafc'; }
+    }
+    document.getElementById('tokMeta').innerHTML = 'Authenticated as <strong>' + d.user + '</strong> &bull; ' + expTxt; const mrb = document.getElementById('myReposBtn'); if (d.user) { mrb.href = ['https:', '', 'github.com', d.user + '?tab=repositories'].join('/'); mrb.style.display = 'inline-flex'; } else { mrb.style.display = 'none'; }
+    cachedProjects = d.projects || [];
+    const selfP = cachedProjects.find(x => x.idx === 0);
+    const isOwner = d.user && selfP && selfP.repo.toLowerCase().startsWith(d.user.toLowerCase() + '/');
+    document.getElementById('selfBar').style.display = isOwner ? 'flex' : 'none';
+    if (selfP && isOwner) {
+      document.getElementById('selfMeta').innerHTML = `${selfP.repo} (${selfP.branch}) &bull; ${fmtNum(selfP.total)} files &bull; <span class="badge ${selfP.changed > 0 ? 'b-amber' : 'b-green'}">${selfP.changed > 0 ? fmtNum(selfP.changed) + ' Ready to Push' : 'Synced'}</span>`;
+      document.getElementById('selfActions').innerHTML = `<button style="${selfP.has_caution ? 'border-color:#ef4444;color:#f87171;' : ''}" onclick="toggleCaution(0)">${selfP.has_caution ? 'Remove Caution' : 'Add Caution'}</button><button onclick="openPushModal(0, false)">Inspect Self</button><button class="push-btn" ${selfP.changed === 0 || selfP.error ? 'disabled' : ''} onclick="openPushModal(0, true)">Push Self (${fmtNum(selfP.changed)})</button>`;
+    }
+    curPage = 1;
+    renderProjectsTable();
+    fetch('?action=check_update').then(r => r.json()).then(u => {
+      const el = document.getElementById('updMeta');
+      if (!el || !u || !u.ok) return;
+      if (u.has_update) {
+        window._updData = u;
+        el.innerHTML = `<button style="height:24px;padding:0 10px;font-size:0.74rem;border-color:#f59e0b;color:#fbbf24;background:rgba(245,158,11,.14);" onclick="openUpdModal()">Update Available: v${u.latest}</button>`;
+      } else {
+        el.textContent = '(Up to date)';
+      }
+    }).catch(() => {});
+    if (d.missing_repo_scope) { const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner('Warning: Your GitHub PAT is missing the "repo" scope — pushes will fail until you regenerate it with "repo" ticked.', false); } else if (manual) showBanner('Scan complete — checked ' + fmtNum(cachedProjects.length) + ' repositories against GitHub.', true);
+  } catch (e) { showBanner('Scan error: ' + e.message, false); document.getElementById('tokMeta').textContent = 'Scan failed'; } finally { btn.disabled = false; btn.textContent = 'Refresh Scan'; }
+}
+function setLetter(l) { activeLetter = l; curPage = 1; renderProjectsTable(); }
+function setPage(pg) { curPage = Math.max(1, Math.min(totalPages, pg)); renderProjectsTable(); }
+function renderProjectsTable() {
+  const list = cachedProjects
+    .filter(p => p.idx !== 0)
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+
+  const counts = { ALL: list.length, '#': 0 };
+  for (let c = 65; c <= 90; c++) counts[String.fromCharCode(c)] = 0;
+  list.forEach(p => {
+    const ch = (p.name[0] || '').toUpperCase();
+    if (ch >= 'A' && ch <= 'Z') counts[ch]++;
+    else counts['#']++;
+  });
+
+  const bar = document.getElementById('alphaBar');
+  let azHtml = `<button class="alpha-btn ${activeLetter === 'ALL' ? 'active' : ''}" onclick="setLetter('ALL')">All (${fmtNum(counts.ALL)})</button>`;
+  azHtml += `<button class="alpha-btn ${activeLetter === '#' ? 'active' : ''}" ${counts['#'] === 0 ? 'disabled' : ''} onclick="setLetter('#')">#</button>`;
+  for (let c = 65; c <= 90; c++) {
+    const L = String.fromCharCode(c);
+    azHtml += `<button class="alpha-btn ${activeLetter === L ? 'active' : ''}" ${counts[L] === 0 ? 'disabled' : ''} onclick="setLetter('${L}')">${L}</button>`;
+  }
+  bar.innerHTML = azHtml;
+
+  const filtered = list.filter(p => {
+    if (activeLetter === 'ALL') return true;
+    const ch = (p.name[0] || '').toUpperCase();
+    if (activeLetter === '#') return !(ch >= 'A' && ch <= 'Z');
+    return ch === activeLetter;
+  });
+
+  totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  if (curPage > totalPages) curPage = totalPages;
+  const start = (curPage - 1) * PAGE_SIZE;
+  const pageItems = filtered.slice(start, start + PAGE_SIZE);
+
+  const tb = document.getElementById('projBody'); tb.innerHTML = '';
+  if (pageItems.length === 0) {
+    tb.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">No projects match filter "${activeLetter}".</td></tr>`;
+  } else {
+    pageItems.forEach(p => {
+      const tr = document.createElement('tr');
+      if (p.no_local) tr.className = 'dim-row';
+      let badge = `<span class="badge b-green">Synced (0 Changed)</span>`;
+      if (p.no_local) badge = `<span class="badge" style="background:rgba(148,163,184,.12);color:#94a3b8;border:1px solid rgba(148,163,184,.3);">No Local Folder</span>`;
+      else if (p.error) badge = `<span class="badge b-red">${p.error}</span>`;
+      else if (p.total === 0) badge = `<span class="badge b-amber">No Files Found</span>`;
+      else if (p.changed > 0) badge = `<span class="badge b-amber">${fmtNum(p.changed)} Ready to Push</span>`;
+      const resolvedUrl = p.launch_url || (p.launch_port ? `${window.location.protocol}//${window.location.hostname}:${p.launch_port}` : '');
+      const launchBtn = resolvedUrl ? `<a class="btn" href="${resolvedUrl}" target="_blank" rel="noopener noreferrer">Launch</a>` : '';
+      const cautionBtn = p.total > 0 ? `<button style="${p.has_caution ? 'border-color:#ef4444;color:#f87171;' : ''}" onclick="toggleCaution(${p.idx})">${p.has_caution ? 'Remove Caution' : 'Add Caution'}</button>` : '';
+      const actBtns = p.no_local
+        ? `<button class="primary" onclick="createLocalFolder('${p.name}')">Create Folder</button>`
+        : `${launchBtn}${cautionBtn}<button onclick="openPushModal(${p.idx}, false)">Inspect Files</button><button class="push-btn" ${p.changed === 0 || p.error ? 'disabled' : ''} onclick="openPushModal(${p.idx}, true)">Push (${fmtNum(p.changed)})</button>`;
+      tr.innerHTML = `<td><strong>${p.name}</strong></td><td style="color:#94a3b8;font-family:monospace;font-size:.82rem;">${p.repo} (${p.branch})</td><td>${fmtNum(p.total)}</td><td>${badge}</td><td><div class="actions">${actBtns}</div></td>`;
+      tb.appendChild(tr);
+    });
+  }
+
+  document.getElementById('pagerInfo').textContent = filtered.length === 0 ? 'Showing 0 projects' : `Showing ${fmtNum(pageItems.length)} of ${fmtNum(filtered.length)} project(s)`;
+  document.getElementById('pgLabel').textContent = `Page ${fmtNum(curPage)} / ${fmtNum(totalPages)}`;
+  document.getElementById('pgFirst').disabled = (curPage <= 1);
+  document.getElementById('pgPrev').disabled = (curPage <= 1);
+  document.getElementById('pgNext').disabled = (curPage >= totalPages);
+  document.getElementById('pgLast').disabled = (curPage >= totalPages);
+}
+async function toggleCaution(idx) {
+  const r = await fetch('?action=toggle_caution', { method:'POST', body: JSON.stringify({ idx }) });
+  const d = await r.json();
+  if (!d.ok) { showBanner(d.error, false); return; }
+  showBanner((d.state === 'added' ? 'Added live [!CAUTION] banner to ' : 'Removed [!CAUTION] banner from ') + cachedProjects[idx].name + '/README.md', true);
+  scanProjects(false);
+}
+async function createLocalFolder(name) {
+  const r = await fetch('?action=create_local', { method:'POST', body: JSON.stringify({ name }) });
+  const d = await r.json();
+  if (!d.ok) { showBanner(d.error, false); return; }
+  showBanner('Created _git/' + d.created + ' (ready for files & screenshots)', true);
+  scanProjects(false);
+}
+function openPushModal(idx, pushMode) {
+  activeIdx = idx; const p = cachedProjects[idx];
+  document.getElementById('modalTitle').textContent = p.name + ' — File Manifest (' + fmtNum(p.changed) + ' Changed / ' + fmtNum(p.total) + ' Total)';
+  const list = document.getElementById('modalFiles'); list.innerHTML = '';
+  p.items.forEach(it => {
+    const row = document.createElement('div'); row.className = 'file-row';
+    let st = '<span class="badge b-green">MATCH</span>';
+    if (it.state === 'MODIFIED') st = '<span class="badge b-amber">MODIFIED</span>';
+    if (it.state === 'NEW') st = '<span class="badge b-blue">NEW</span>';
+    if (it.state === 'MISSING_LOCAL') st = '<span class="badge b-red">MISSING_LOCAL LOCAL</span>';
+    if (it.blocked) st = '<span class="badge b-red">BLOCKED (' + it.blocked + ')</span>';
+    row.innerHTML = `<span style="font-family:monospace;">${it.remote}</span><span>${st}</span>`;
+    list.appendChild(row);
+  });
+  document.getElementById('pushControls').style.display = pushMode ? 'block' : 'none';
+  document.getElementById('commitMsg').value = 'Update ' + p.name + ' files via GitHub Project Pusher';
+  const ci = document.getElementById('confirmInput');
+  const cb = document.getElementById('confirmPushBtn');
+  ci.value = '';
+  cb.disabled = true;
+  ci.oninput = () => { cb.disabled = (ci.value.trim() !== 'PUSHNOW'); };
+  ci.onkeydown = (e) => { if (e.key === 'Enter' && !cb.disabled) { e.preventDefault(); executePush(); } };
+  document.getElementById('pushModal').style.display = 'flex';
+}
+function closeModal() { document.getElementById('pushModal').style.display = 'none'; }
+async function executePush() {
+  const btn = document.getElementById('confirmPushBtn'); btn.disabled = true; btn.textContent = 'Running Checks & Pushing...';
+  try {
+    const r = await fetch('?action=push', {
+      method: 'POST',
+      body: JSON.stringify({ idx: activeIdx, message: document.getElementById('commitMsg').value, confirm: document.getElementById('confirmInput').value })
+    });
+    const d = await r.json();
+    if (!d.ok) { alert('Push Blocked / Failed:\n\n' + d.error); return; }
+    closeModal();
+    showBanner(`Pushed ${fmtNum(d.pushed)} file(s) to GitHub! (${d.details.join(', ')})`, true);
+    scanProjects(false);
+  } finally { btn.disabled = false; btn.textContent = 'Run Checks & Push Changed Files'; }
+}
+scanProjects(false);
+</script>
+</body>
+</html>
