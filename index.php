@@ -11,7 +11,7 @@ $ENABLE_LINKER = strtolower(trim((string)getenv('ENABLE_REPO_LINKER'))) === 'tru
 
 $SELF_PROJECT = [
     'name' => 'Git-Pusher',
-    'repo' => 'MoreBloodWine/Git-Pusher',
+    'repo' => 'MoreBloodWine/Git-Pusher', 'base_dir' => __DIR__,
     'branch' => 'main',
     'launch_url' => '', 'base_dir' => __DIR__,
     'files' => [
