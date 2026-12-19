@@ -419,7 +419,7 @@ if (isset($_GET['action'])) {
       <input type="password" id="patInput" onkeydown="if(event.key==='Enter'){event.preventDefault();saveToken();}" placeholder="Update GitHub PAT (hidden)">
       <button onclick="saveToken()">Save PAT</button>
       <a class="btn" id="myReposBtn" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">My Repos</a>
-      <a class="btn" id="renewPatBtn" href="https://github.com/${p.repo}" target="_blank" rel="noopener noreferrer">Get / Renew PAT</a>
+      <a class="btn" id="renewPatBtn" href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer">Get / Renew PAT</a>
       <button class="primary" id="refreshBtn" onclick="scanProjects(true)">Refresh Scan</button>
       <?php if ($ENABLE_LINKER): ?><button onclick="openAddModal()">+ Link GitHub Repo</button><?php endif; ?>
     </div>
