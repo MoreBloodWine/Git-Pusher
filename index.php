@@ -107,7 +107,7 @@ function all_projects(array $selfProj, string $projFile, string $gitRoot, array 
     $knownRepos = array_column($saved, 'repo');
     if (is_dir($gitRoot)) {
         foreach ((@scandir($gitRoot) ?: []) as $entry) {
-            if ($entry[0] === '.') continue;
+            if ($entry[0] === '.' || $entry[0] === '_') continue;
             $sub = $gitRoot . '/' . $entry; $cfg = $sub . '/.git/config';
             if (!is_dir($sub) || !is_file($cfg)) continue;
             if (preg_match('#github\.com[:/]([^/\s]+/[^/\s\.]+)(?:\.git)?#', (string)file_get_contents($cfg), $m)) {
@@ -122,7 +122,7 @@ function all_projects(array $selfProj, string $projFile, string $gitRoot, array 
     $gitDirs = [];
     if (is_dir($gitRoot)) {
         foreach ((@scandir($gitRoot) ?: []) as $e) {
-            if ($e[0] !== '.' && is_dir($gitRoot . '/' . $e)) $gitDirs[] = $e;
+            if ($e[0] !== '.' && $e[0] !== '_' && is_dir($gitRoot . '/' . $e)) $gitDirs[] = $e;
         }
     }
     foreach ($ghRepos as $gr) {
