@@ -518,7 +518,6 @@ async function saveToken() {
   const d = await r.json(); document.getElementById('patInput').value = '';
   if (!d.ok) { const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
   showBanner('Saved PAT for ' + d.user, true); document.getElementById('renewPatBtn').href = ['https:', '', 'github.com', 'settings', 'tokens'].join('/');
-if (window.location.search.includes('updated=')) { history.replaceState(null, '', window.location.pathname); }
 scanProjects(false);
 }
 async function scanProjects(manual = false) {
@@ -706,6 +705,7 @@ async function applyAppUpdate() {
     setTimeout(() => { window.location.reload(); }, 1400);
   } finally { btn.disabled = false; btn.textContent = 'Install Update & Reload'; }
 }
+if (window.location.search.includes('updated=')) { history.replaceState(null, '', window.location.pathname); }
 </script>
 </body>
 </html>
