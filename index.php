@@ -390,7 +390,8 @@ if (isset($_GET['action'])) {
   .donate-footer { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:22px; padding:14px 18px; background:var(--card); border:1px solid var(--border); border-radius:10px; font-size:0.82rem; color:var(--muted); }
   .donate-addr { font-family:monospace; font-size:0.82rem; color:#e2e8f0; word-break:break-all; }
   body { padding: 14px 18px; }
-  .topbar { flex-wrap: nowrap !important; gap: 10px; } .controls { flex-wrap: nowrap !important; gap: 6px; } #patInput { width: 175px !important; margin-bottom: 10px; padding: 10px 16px; }
+  .header { margin-bottom: 10px; padding: 10px 16px; }
+  #patInput { width: 205px !important; }
   #selfBar { margin-bottom: 10px; padding: 9px 16px; }
   #alphaBar { padding: 8px 12px; gap: 4px; }
   th { padding: 8px 12px; }
@@ -402,6 +403,10 @@ if (isset($_GET['action'])) {
   .pager { padding: 8px 14px; }
   .donate-footer { margin-top: 10px !important; padding: 9px 14px !important; }
   .donate-footer svg { width: 52px; height: 52px; }
+  .header { display: flex !important; align-items: center !important; justify-content: space-between !important; flex-wrap: nowrap !important; gap: 10px !important; }
+  .token-box { display: flex !important; align-items: center !important; flex-wrap: nowrap !important; gap: 6px !important; }
+  .token-box input, .token-box button, .token-box a.btn, .pager-btns button { height: 28px !important; line-height: 28px !important; padding: 0 9px !important; font-size: 0.78rem !important; box-sizing: border-box !important; }
+  .token-box input { padding: 0 10px !important; }
 </style>
 </head>
 <body>
@@ -412,7 +417,7 @@ if (isset($_GET['action'])) {
       <input type="password" id="patInput" onkeydown="if(event.key==='Enter'){event.preventDefault();saveToken();}" placeholder="Update GitHub PAT (hidden)">
       <button onclick="saveToken()">Save PAT</button>
       <a class="btn" id="myReposBtn" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">My Repos</a>
-      <a class="btn" id="renewPatBtn" href="https://github.com/${p.repo}" target="_blank" rel="noopener noreferrer">Get / Renew PAT</a>
+      <a class="btn" id="renewPatBtn" href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer">Get / Renew PAT</a>
       <button class="primary" id="refreshBtn" onclick="scanProjects(true)">Refresh Scan</button>
       <?php if ($ENABLE_LINKER): ?><button onclick="openAddModal()">+ Link GitHub Repo</button><?php endif; ?>
     </div>
