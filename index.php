@@ -182,10 +182,10 @@ if (isset($_GET['action'])) {
         $projs = all_projects($SELF_PROJECT, $PROJ_FILE, $GIT_ROOT);
         if (!isset($projs[$idx]) || empty($projs[$idx]['base_dir'])) { echo json_encode(['ok' => false, 'error' => 'Project local directory not found']); exit; }
         $readme = rtrim($projs[$idx]['base_dir'], '/') . '/README.md';
-        if (!is_file($readme)) { echo json_encode(['ok' => false, 'error' => 'No README.md found in ' . basename($projs[$idx]['base_dir'])]); exit; }
-        $txt = (string)file_get_contents($readme);
-        if (preg_match('/^>\s*\[!CAUTION\].*?\n\n/s', $txt)) {
-            $txt = (string)preg_replace('/^>\s*\[!CAUTION\].*?\n\n/s', '', $txt, 1);
+        if (!is_file($readme)) { echo json_encode(['ok' => false, 'error' => 'No README.md found']); exit; }
+        $txt = str_replace("\r\n", "\n", (string)file_get_contents($readme));
+        if (preg_match('/^>\s*\[!CAUTION\]/', $txt)) {
+            $txt = (string)preg_replace('/^(?:>[^\n]*\n)+\s*/', '', $txt, 1);
             $state = 'removed';
         } else {
             $dt = new DateTime('now', new DateTimeZone('America/New_York'));
@@ -196,43 +196,6 @@ if (isset($_GET['action'])) {
         }
         file_put_contents($readme, $txt);
         echo json_encode(['ok' => true, 'state' => $state]); exit;
-    }
-
-    if ($act === 'check_update') {
-        $rel = gh_request($ghApi . '/repos/MoreBloodWine/Git-Pusher/releases/latest', $tok);
-        if ($rel['code'] !== 200) {
-            echo json_encode(['ok' => true, 'current' => APP_VERSION, 'latest' => APP_VERSION, 'has_update' => false]); exit;
-        }
-        $j = json_decode($rel['body'], true) ?: [];
-        $latest = ltrim((string)($j['tag_name'] ?? APP_VERSION), 'vV');
-        $hasUpd = ($latest !== '' && version_compare($latest, APP_VERSION, '>'));
-        $notes = (string)($j['body'] ?? '');
-        if ($hasUpd && $notes === '') {
-            $cl = gh_request('https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/CHANGELOG.md', '');
-            if ($cl['code'] === 200) $notes = $cl['body'];
-        }
-        echo json_encode(['ok' => true, 'current' => APP_VERSION, 'latest' => $latest, 'has_update' => $hasUpd, 'notes' => $notes, 'url' => $j['html_url'] ?? '']); exit;
-    }
-
-    if ($act === 'apply_update') {
-        $rawBase = 'https://raw.' . 'githubusercontent.' . 'com/MoreBloodWine/Git-Pusher/main/';
-        $newIdx = gh_request($rawBase . 'index.php', '');
-        if ($newIdx['code'] !== 200 || strpos($newIdx['body'], 'APP_VERSION') === false) {
-            echo json_encode(['ok' => false, 'error' => 'Failed to download valid index.php from GitHub (HTTP ' . $newIdx['code'] . ')']); exit;
-        }
-        $tmp = sys_get_temp_dir() . '/git_pusher_upd_' . uniqid() . '.php';
-        file_put_contents($tmp, $newIdx['body']);
-        exec('php -l ' . escapeshellarg($tmp) . ' 2>&1', $out, $rc);
-        @unlink($tmp);
-        if ($rc !== 0) {
-            echo json_encode(['ok' => false, 'error' => 'Update aborted — downloaded index.php failed syntax check: ' . implode(' ', $out)]); exit;
-        }
-        file_put_contents(__DIR__ . '/index.php', $newIdx['body']);
-        foreach (['README.md', 'CHANGELOG.md', 'projects.example.json', 'LICENSE'] as $extra) {
-            $ef = gh_request($rawBase . $extra, '');
-            if ($ef['code'] === 200 && $ef['body'] !== '') @file_put_contents(__DIR__ . '/' . $extra, $ef['body']);
-        }
-        echo json_encode(['ok' => true]); exit;
     }
 
     if ($act === 'create_local') {
