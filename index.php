@@ -625,7 +625,7 @@ function renderProjectsTable() {
       const actBtns = p.no_local
         ? `<button class="primary" onclick="createLocalFolder('${p.name}')">Create Folder</button>`
         : `${launchBtn}${cautionBtn}<button onclick="openPushModal(${p.idx}, false)">Inspect Files</button><button class="push-btn" ${p.changed === 0 || p.error ? 'disabled' : ''} onclick="openPushModal(${p.idx}, true)">Push (${fmtNum(p.changed)})</button>`;
-      tr.innerHTML = `<td><a href="https://github.com{p.repo}" target="_blank" rel="noopener noreferrer" title="Open ${p.repo} on GitHub"><strong>${p.name}</strong></a></td><td style="color:#94a3b8;font-family:monospace;font-size:.82rem;">${p.repo} (${p.branch})</td><td>${fmtNum(p.total)}</td><td>${badge}</td><td><div class="actions">${actBtns}</div></td>`;
+      tr.innerHTML = `<td><a href="https://github.com' + p.repo + '" target="_blank" rel="noopener noreferrer" title="Open ' + p.repo + ' on GitHub"><strong>${p.name}</strong></a></td><td style="color:#94a3b8;font-family:monospace;font-size:.82rem;">${p.repo} (${p.branch})</td><td>${fmtNum(p.total)}</td><td>${badge}</td><td><div class="actions">${actBtns}</div></td>`;
       tb.appendChild(tr);
     });
   }
