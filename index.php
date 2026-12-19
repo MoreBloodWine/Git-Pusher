@@ -429,9 +429,9 @@ if (isset($_GET['action'])) {
     <div style="display:flex;flex-direction:column;gap:5px;">
       <div style="font-size:0.78rem;color:#94a3b8;">If you find this tool useful, please consider a donation (ETH):</div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-        <span class="donate-addr" id="ethAddr">0x6005b62eFA83a46913Bc7D4C1Cc6617c1eFf3360</span>
-        <button id="copyEthBtn" style="height:26px;padding:0 10px;font-size:0.76rem;" onclick="copyEthAddr(this)">Click to Copy</button>
+        <span class="donate-addr" id="ethAddr">0x6005b62eFA83a46913Bc7D4C1Cc6617c1eFf3360</span> <span id="copyEthBtn" style="cursor:pointer;font-size:0.75rem;color:#94a3b8;" onclick="copyEthAddr(this)">(Click to Copy)</span>
       </div>
+      <div style="font-size:0.75rem;color:#64748b;">Built by <a href="https://github.com/MoreBloodWine?tab=repositories" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;text-decoration:none;font-weight:600;">MoreBloodWine</a></div>
     </div>
   </div>
   <div id="updModal" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,.82);z-index:60;align-items:center;justify-content:center;padding:16px;">
@@ -453,7 +453,7 @@ function copyEthAddr(btn) {
   const addr = '0x6005b62eFA83a46913Bc7D4C1Cc6617c1eFf3360';
   if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(addr); }
   else { const t = document.createElement('textarea'); t.value = addr; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
-  btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Click to Copy', 2000);
+  btn.textContent = '(Copied!)'; btn.style.color = '#4ade80'; setTimeout(() => { btn.textContent = '(Click to Copy)'; btn.style.color = '#94a3b8'; }, 2000);
 }
 let cachedProjects = []; let activeIdx = -1; let activeLetter = 'ALL'; let curPage = 1; let totalPages = 1; const PAGE_SIZE = 10;
 function fmtNum(n) { return Number(n).toLocaleString('en-US'); }
