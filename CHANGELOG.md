@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.1 — 2026-12-21
+### Added
+- **Integrated Interactive Host Terminal (`git-pusher-term`):** Added a collapsible **Host Terminal** card directly beneath the Self-Sync bar powered by `tsl0922/ttyd` and proxied same-origin via `/term/`, providing a full interactive root PTY bash shell (`clear`, multi-line heredocs, ANSI colors, vertical resize, and **Hide**) without needing an external SSH client.
+- **Repository `Files` & `Commits` Columns:** Renamed `Tracked Files` to `Files`, added a `Commits` column alongside it (plus commit counts in the Self-Sync bar), and applied comma thousands separators (`1,000+`) across all displayed counts.
+### Changed
+- **Slim Header Expiration Alert:** Streamlined the header authentication line to display `Authenticated as <user>` cleanly and surface `• Renew PAT soon` only when the GitHub PAT is within 7 days of expiration.
+
 ## v1.0.0 — 2026-12-18
 ### Added
 - **Single-Container Web Dashboard & Launchpad:** Lightweight PHP 8.2 + Apache web UI (`port 8095`) for comparing local `_git` directories against GitHub repositories and pushing updated files safely.
