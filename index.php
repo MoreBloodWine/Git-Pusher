@@ -38,7 +38,22 @@ function gh_request(string $url, string $tok, string $method = 'GET', ?array $pa
         if (preg_match('#^HTTP/\S+\s+(\d+)#', $h, $m)) $code = (int)$m[1];
         if (stripos($h, 'GitHub-Authentication-Token-Expiration:') === 0) $exp = trim(substr($h, strlen('GitHub-Authentication-Token-Expiration:'))); if (stripos($h, 'X-OAuth-Scopes:') === 0) $scopes = trim(substr($h, strlen('X-OAuth-Scopes:')));
     }
-    return ['code' => $code, 'data' => json_decode((string)$raw, true), 'expiration' => $exp, 'scopes' => $scopes];
+    $lastPage = 0;
+    if (!empty($http_response_header)) {
+        foreach ($http_response_header as $hdr) {
+            if (stripos($hdr, 'Link:') === 0 && preg_match('/[?&]page=(\d+)>;\s*rel="last"/i', $hdr, $lm)) {
+                $lastPage = (int)$lm[1];
+            }
+        }
+    }
+    return ['code' => $code, 'data' => json_decode((string)$raw, true), 'expiration' => $exp, 'scopes' => $scopes, 'last_page' => $lastPage];
+}
+
+function gh_commit_count(string $ghApi, string $repo, string $branch, string $tok): int {
+    $res = gh_request("{$ghApi}/repos/{$repo}/commits?sha=" . rawurlencode($branch) . "&per_page=1", $tok);
+    if ($res['code'] !== 200) return 0;
+    if (!empty($res['last_page'])) return (int)$res['last_page'];
+    return is_array($res['data']) ? count($res['data']) : 0;
 }
 
 function git_blob_sha(string $path): ?string {
@@ -269,11 +284,11 @@ if (isset($_GET['action'])) {
             $treeRes = gh_request("{$ghApi}/repos/{$repo}/git/trees/{$branch}?recursive=1", $tok);
             if ($tokExp === '' && $treeRes['expiration'] !== '') $tokExp = $treeRes['expiration'];
             if (!empty($p['no_local'])) {
-                $results[] = ['idx' => $idx, 'name' => $p['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => '', 'no_local' => true, 'total' => 0, 'changed' => 0, 'items' => []];
+                $results[] = ['idx' => $idx, 'name' => $p['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => '', 'no_local' => true, 'total' => 0, 'commits' => gh_commit_count($ghApi, $repo, $branch, $tok), 'changed' => 0, 'items' => []];
                 continue;
             }
             if ($treeRes['code'] !== 200 && $treeRes['code'] !== 409 && $treeRes['code'] !== 404) {
-                $results[] = ['idx' => $idx, 'name' => $p['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $p['launch_url'] ?? '', 'error' => 'GitHub HTTP ' . $treeRes['code'], 'total' => count($p['files']), 'changed' => 0, 'items' => []];
+                $results[] = ['idx' => $idx, 'name' => $p['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $p['launch_url'] ?? '', 'error' => 'GitHub HTTP ' . $treeRes['code'], 'total' => count($p['files']), 'commits' => 0, 'changed' => 0, 'items' => []];
                 continue;
             }
             $remoteMap = [];
@@ -289,7 +304,7 @@ if (isset($_GET['action'])) {
                 $items[] = ['local' => $loc, 'remote' => $rem, 'state' => $state];
             }
             $hasCaution = is_file(rtrim($p['base_dir'] ?? '', '/') . '/README.md') && (bool)preg_match('/^>\s*\[!CAUTION\]/', (string)file_get_contents(rtrim($p['base_dir'], '/') . '/README.md'));
-            $results[] = ['idx' => $idx, 'name' => $p['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $p['launch_url'] ?? '', 'launch_port' => $p['launch_port'] ?? '', 'no_local' => false, 'has_caution' => $hasCaution, 'total' => count($p['files']), 'changed' => $changed, 'items' => $items];
+            $results[] = ['idx' => $idx, 'name' => $p['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $p['launch_url'] ?? '', 'launch_port' => $p['launch_port'] ?? '', 'no_local' => false, 'has_caution' => $hasCaution, 'total' => count($p['files']), 'commits' => gh_commit_count($ghApi, $repo, $branch, $tok), 'changed' => $changed, 'items' => $items];
         }
         $uRes = gh_request($ghApi . '/user', $tok);
         if ($uRes['code'] === 200) { $tokUser = $uRes['data']['login'] ?? ''; if ($tokExp === '' && $uRes['expiration'] !== '') $tokExp = $uRes['expiration']; }
@@ -453,8 +468,8 @@ if (isset($_GET['action'])) {
   <div class="card">
     <div class="alpha-bar" id="alphaBar"></div>
     <table>
-      <thead><tr><th>Project Name</th><th>Repository</th><th>Tracked Files</th><th>Sync Status</th><th style="text-align:right">Actions</th></tr></thead>
-      <tbody id="projBody"><tr><td colspan="5" style="color:#94a3b8;text-align:center;padding:24px;">Scanning projects against GitHub...</td></tr></tbody>
+      <thead><tr><th>Project Name</th><th>Repository</th><th>Files</th><th>Commits</th><th>Sync Status</th><th style="text-align:right">Actions</th></tr></thead>
+      <tbody id="projBody"><tr><td colspan="6" style="color:#94a3b8;text-align:center;padding:24px;">Scanning projects against GitHub...</td></tr></tbody>
     </table>
     <div class="pager" id="pagerBar">
       <span id="pagerInfo">Showing 0 projects</span>
@@ -545,7 +560,7 @@ async function scanProjects(manual = false) {
   const btn = document.getElementById('refreshBtn'); btn.disabled = true; btn.textContent = 'Scanning...';
   try {
     const q = new URLSearchParams(window.location.search).get('test_expired') === '1' ? '&test_expired=1' : ''; const r = await fetch('?action=scan' + q); const d = await r.json();
-    if (!d.ok) { document.getElementById('selfBar').style.display = 'none'; document.getElementById('patInput').placeholder = 'Paste GitHub PAT (hidden)'; document.getElementById('projBody').innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">Enter and save your GitHub Personal Access Token above to scan repositories.</td></tr>'; document.getElementById('tokMeta').innerHTML = `<span style="color:#f87171;">${d.error}</span>`; const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
+    if (!d.ok) { document.getElementById('selfBar').style.display = 'none'; document.getElementById('patInput').placeholder = 'Paste GitHub PAT (hidden)'; document.getElementById('projBody').innerHTML = '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:24px;">Enter and save your GitHub Personal Access Token above to scan repositories.</td></tr>'; document.getElementById('tokMeta').innerHTML = `<span style="color:#f87171;">${d.error}</span>`; const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
     let expTxt = '';
     if (d.expiration) {
       const expDate = new Date(d.expiration.replace(' ', 'T').replace(' UTC', 'Z')); const days = Math.ceil((expDate - new Date()) / 86400000);
@@ -614,7 +629,7 @@ function renderProjectsTable() {
 
   const tb = document.getElementById('projBody'); tb.innerHTML = '';
   if (pageItems.length === 0) {
-    tb.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">No projects match filter "${activeLetter}".</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:24px;">No projects match filter "${activeLetter}".</td></tr>`;
   } else {
     pageItems.forEach(p => {
       const tr = document.createElement('tr');
@@ -630,7 +645,7 @@ function renderProjectsTable() {
       const actBtns = p.no_local
         ? `<button class="primary" onclick="createLocalFolder('${p.name}')">Create Folder</button>`
         : `${launchBtn}${cautionBtn}<button onclick="openPushModal(${p.idx}, false)">Inspect Files</button><button class="push-btn" ${p.changed === 0 || p.error ? 'disabled' : ''} onclick="openPushModal(${p.idx}, true)">Push (${fmtNum(p.changed)})</button>`;
-      tr.innerHTML = `<td><a href="https://github.com/${p.repo}" target="_blank" rel="noopener noreferrer" title="Open ${p.repo} on GitHub"><strong>${p.name}</strong></a></td><td style="color:#94a3b8;font-family:monospace;font-size:.82rem;">${p.repo} (${p.branch})</td><td>${fmtNum(p.total)}</td><td>${badge}</td><td><div class="actions">${actBtns}</div></td>`;
+      tr.innerHTML = `<td><a href="https://github.com/${p.repo}" target="_blank" rel="noopener noreferrer" title="Open ${p.repo} on GitHub"><strong>${p.name}</strong></a></td><td style="color:#94a3b8;font-family:monospace;font-size:.82rem;">${p.repo} (${p.branch})</td><td>${fmtNum(p.total)}</td><td>${fmtNum(p.commits || 0)}</td><td>${badge}</td><td><div class="actions">${actBtns}</div></td>`;
       tb.appendChild(tr);
     });
   }
