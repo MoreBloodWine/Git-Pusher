@@ -433,6 +433,23 @@ if (isset($_GET['action'])) {
     <div style="font-size:.88rem;"><strong style="color:#38bdf8;">Self-Sync:</strong> <span id="selfMeta">Checking Git-Pusher...</span></div>
     <div class="actions" id="selfActions"></div>
   </div>
+  <div class="card" id="termCard" style="display:none;padding:12px 16px;margin-bottom:14px;border-color:#1e3a5f;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+      <div style="display:flex;align-items:center;gap:8px;font-size:.86rem;">
+        <strong style="color:#38bdf8;">Host Terminal</strong>
+        
+        <span class="badge b-green" id="termStatusBadge">Live PTY</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        
+        
+        <button onclick="toggleTermCard()">Hide</button>
+      </div>
+    </div>
+    <div id="termScreen" style="background:#070b12;border:1px solid #1f2937;border-radius:8px;padding:6px;height:340px;min-height:200px;max-height:75vh;resize:vertical;overflow:hidden;">
+      <iframe id="termFrame" src="about:blank" style="width:100%;height:100%;border:none;background:#070b12;display:block;"></iframe>
+    </div>
+  </div>
   <div class="card">
     <div class="alpha-bar" id="alphaBar"></div>
     <table>
@@ -448,23 +465,6 @@ if (isset($_GET['action'])) {
         <button id="pgNext" onclick="setPage(curPage + 1)">Next</button>
         <button id="pgLast" onclick="setPage(totalPages)">Last</button>
       </div>
-    </div>
-  </div>
-  <div class="card" id="termCard" style="display:none;padding:12px 16px;margin:14px 0;border-color:#1e3a5f;">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
-      <div style="display:flex;align-items:center;gap:8px;font-size:.86rem;">
-        <strong style="color:#38bdf8;">Host Terminal</strong>
-        
-        <span class="badge b-green" id="termStatusBadge">Live PTY</span>
-      </div>
-      <div style="display:flex;align-items:center;gap:6px;">
-        
-        
-        <button onclick="toggleTermCard()">Hide</button>
-      </div>
-    </div>
-    <div id="termScreen" style="background:#070b12;border:1px solid #1f2937;border-radius:8px;padding:6px;height:340px;min-height:200px;max-height:75vh;resize:vertical;overflow:hidden;">
-      <iframe id="termFrame" src="about:blank" style="width:100%;height:100%;border:none;background:#070b12;display:block;"></iframe>
     </div>
   </div>
 </div>
