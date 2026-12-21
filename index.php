@@ -423,6 +423,7 @@ if (isset($_GET['action'])) {
       <button onclick="saveToken()">Save PAT</button>
       <a class="btn" id="myReposBtn" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">My Repos</a>
       <a class="btn" id="renewPatBtn" href="https://github.com/settings/tokens/new" target="_blank" rel="noopener noreferrer">Get / Renew PAT</a>
+      <button id="termToggleBtn" onclick="toggleTermCard()">Terminal</button>
       <button class="primary" id="refreshBtn" onclick="scanProjects(true)">Refresh Scan</button>
       <?php if ($ENABLE_LINKER): ?><button onclick="openAddModal()">+ Link GitHub Repo</button><?php endif; ?>
     </div>
@@ -447,6 +448,23 @@ if (isset($_GET['action'])) {
         <button id="pgNext" onclick="setPage(curPage + 1)">Next</button>
         <button id="pgLast" onclick="setPage(totalPages)">Last</button>
       </div>
+    </div>
+  </div>
+  <div class="card" id="termCard" style="display:none;padding:12px 16px;margin:14px 0;border-color:#1e3a5f;">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+      <div style="display:flex;align-items:center;gap:8px;font-size:.86rem;">
+        <strong style="color:#38bdf8;">Host Terminal</strong>
+        
+        <span class="badge b-green" id="termStatusBadge">Live PTY</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        
+        
+        <button onclick="toggleTermCard()">Hide</button>
+      </div>
+    </div>
+    <div id="termScreen" style="background:#070b12;border:1px solid #1f2937;border-radius:8px;padding:6px;height:340px;min-height:200px;max-height:75vh;resize:vertical;overflow:hidden;">
+      <iframe id="termFrame" src="about:blank" style="width:100%;height:100%;border:none;background:#070b12;display:block;"></iframe>
     </div>
   </div>
 </div>
@@ -528,12 +546,12 @@ async function scanProjects(manual = false) {
   try {
     const q = new URLSearchParams(window.location.search).get('test_expired') === '1' ? '&test_expired=1' : ''; const r = await fetch('?action=scan' + q); const d = await r.json();
     if (!d.ok) { document.getElementById('selfBar').style.display = 'none'; document.getElementById('patInput').placeholder = 'Paste GitHub PAT (hidden)'; document.getElementById('projBody').innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">Enter and save your GitHub Personal Access Token above to scan repositories.</td></tr>'; document.getElementById('tokMeta').innerHTML = `<span style="color:#f87171;">${d.error}</span>`; const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner(d.error, false); return; }
-    let expTxt = 'No expiration header returned';
+    let expTxt = '';
     if (d.expiration) {
       const expDate = new Date(d.expiration.replace(' ', 'T').replace(' UTC', 'Z')); const days = Math.ceil((expDate - new Date()) / 86400000);
-      expTxt = 'Expires ' + expDate.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}) + ' (' + fmtNum(days) + ' days left)'; const rb = document.getElementById('renewPatBtn'); if (days <= 7) { rb.style.borderColor = '#f59e0b'; rb.style.color = '#fbbf24'; } else { rb.style.borderColor = '#334155'; rb.style.color = '#f8fafc'; }
+      const rb = document.getElementById('renewPatBtn'); if (days <= 7) { expTxt = ' &bull; <span style="color:#fbbf24;">Renew PAT soon</span>'; rb.style.borderColor = '#f59e0b'; rb.style.color = '#fbbf24'; } else { rb.style.borderColor = '#334155'; rb.style.color = '#f8fafc'; }
     }
-    document.getElementById('patInput').placeholder = 'Update GitHub PAT (hidden)'; document.getElementById('tokMeta').innerHTML = 'Authenticated as <strong>' + d.user + '</strong> &bull; ' + expTxt; const mrb = document.getElementById('myReposBtn'); if (d.user) { mrb.href = ['https:', '', 'github.com', d.user + '?tab=repositories'].join('/'); mrb.style.display = 'inline-flex'; } else { mrb.style.display = 'none'; }
+    document.getElementById('patInput').placeholder = 'Update GitHub PAT (hidden)'; document.getElementById('tokMeta').innerHTML = 'Authenticated as <strong>' + d.user + '</strong>' + expTxt; const mrb = document.getElementById('myReposBtn'); if (d.user) { mrb.href = ['https:', '', 'github.com', d.user + '?tab=repositories'].join('/'); mrb.style.display = 'inline-flex'; } else { mrb.style.display = 'none'; }
     cachedProjects = d.projects || [];
     const selfP = cachedProjects.find(x => x.idx === 0);
     const isOwner = d.user && selfP && selfP.repo.toLowerCase().startsWith(d.user.toLowerCase() + '/');
@@ -623,6 +641,52 @@ function renderProjectsTable() {
   document.getElementById('pgPrev').disabled = (curPage <= 1);
   document.getElementById('pgNext').disabled = (curPage >= totalPages);
   document.getElementById('pgLast').disabled = (curPage >= totalPages);
+}
+function getTermUrl() {
+  return '/term/';
+}
+function bindTermPaste(f) {
+  try {
+    const win = f.contentWindow;
+    const doc = f.contentDocument;
+    if (!win || !doc || doc._pasteBound) return;
+    doc._pasteBound = true;
+    doc.addEventListener('paste', async function(e) {
+      const txt = (e.clipboardData || win.clipboardData)?.getData('text');
+      if (!txt || !win.term) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      win.term.focus();
+      for (let i = 0; i < txt.length; i += 512) {
+        win.term.paste(txt.slice(i, i + 512));
+        await new Promise(r => setTimeout(r, 12));
+      }
+    }, true);
+  } catch (e) {}
+}
+function toggleTermCard() {
+  const c = document.getElementById('termCard');
+  const b = document.getElementById('termToggleBtn');
+  const f = document.getElementById('termFrame');
+  const show = (c.style.display === 'none' || !c.style.display);
+  c.style.display = show ? 'block' : 'none';
+  if (b) { b.style.borderColor = show ? '#3b82f6' : '#334155'; b.style.color = show ? '#60a5fa' : '#f8fafc'; }
+  if (show && f) {
+    if (!f.dataset.loaded) {
+      f.onload = () => bindTermPaste(f);
+      f.src = getTermUrl();
+      f.dataset.loaded = '1';
+    }
+    setTimeout(() => { bindTermPaste(f); try { f.contentWindow.focus(); } catch (e) {} }, 150);
+  }
+}
+function reloadTermFrame() {
+  const f = document.getElementById('termFrame');
+  if (f) {
+    f.onload = () => bindTermPaste(f);
+    f.src = getTermUrl();
+    setTimeout(() => { bindTermPaste(f); try { f.contentWindow.focus(); } catch (e) {} }, 150);
+  }
 }
 async function toggleCaution(idx, btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Updating...'; }
