@@ -40,6 +40,8 @@ Like building a dedicated utility belt after one too many messy nights in the fi
   - Automatically detects web ports from `docker-compose.yml` or `docker-compose.override.yml` to generate instant **Launch** buttons without manual configuration.
   - Automatically indexes images placed inside each project's `screenshots/` directory alongside project files.
 - **Optional UI Repository Linker (`ENABLE_REPO_LINKER`):** Disabled by default (`false`) to keep the interface clean; set `ENABLE_REPO_LINKER: "true"` in `docker-compose.yml` to enable the **+ Link GitHub Repo** button for standalone directories outside `_git` or custom Launch URLs.
+- **Integrated Interactive Host Terminal (`git-pusher-term`):** Collapsible full-width PTY bash shell card (`tsl0922/ttyd`, proxied same-origin via `/term/`) directly beneath the Self-Sync bar for running shell commands, multi-line heredocs, and Docker operations without external SSH.
+- **Live File & Commit Counters:** Displays tracked file counts and total GitHub commit counts per repository (with comma thousands separators for `1,000+`) both in the main table and the Self-Sync bar.
 - **Exact Git Blob SHA-1 Diffing:** Computes standard Git blob SHA-1 hashes (`blob <size>\0<content>`) against remote repository trees so only genuinely modified or new files are queued.
 - **Pre-Push Checks & Balances:**
   - **Strict Case-Sensitive `PUSHNOW` Confirmation Guard:** Prevents accidental pushes by requiring exact uppercase `PUSHNOW` before executing any upload.
