@@ -846,14 +846,18 @@ function renderPopOutMode() {
         const pFrame = window.opener.document.getElementById('termFrame');
         if (pc && pc.style.display === 'none') window.opener.toggleTermCard();
         const pt = pFrame && pFrame.contentWindow && pFrame.contentWindow.term;
-        if (pt && backLines.length) {
-          const last = backLines[backLines.length - 1] || '';
-          if (!/[#$]\s*$/.test(last)) {
-            const pCur = getTermLines(pFrame);
-            const fallbackPrompt = (pCur.length && /[#$]\s*$/.test(pCur[pCur.length - 1])) ? pCur[pCur.length - 1] : 'root@host:~#';
-            backLines.push(fallbackPrompt);
+        if (backLines.length) {
+          if (pt && pt.buffer && pt.buffer.active) {
+            const last = backLines[backLines.length - 1] || '';
+            if (!/[#$]\s*$/.test(last)) {
+              const pCur = getTermLines(pFrame);
+              const fallbackPrompt = (pCur.length && /[#$]\s*$/.test(pCur[pCur.length - 1])) ? pCur[pCur.length - 1] : 'root@host:~#';
+              backLines.push(fallbackPrompt);
+            }
+            pt.write('\x1b[2J\x1b[H' + backLines.join('\r\n') + ' ');
+          } else {
+            window.opener._pendingDockLines = backLines.slice();
           }
-          pt.write('\x1b[2J\x1b[H' + backLines.join('\r\n') + ' ');
         }
         window.opener.focus();
         setTimeout(() => {
@@ -894,7 +898,27 @@ function toggleTermCard() {
   if (b) { b.style.borderColor = show ? '#3b82f6' : '#334155'; b.style.color = show ? '#60a5fa' : '#f8fafc'; }
   if (show && f) {
     if (!f.dataset.loaded) {
-      f.onload = () => bindTermPaste(f);
+      f.onload = () => {
+        bindTermPaste(f);
+        if (Array.isArray(window._pendingDockLines) && window._pendingDockLines.length) {
+          const dockLines = window._pendingDockLines.slice();
+          window._pendingDockLines = [];
+          const dpoll = setInterval(() => {
+            try {
+              const dt = f.contentWindow && f.contentWindow.term;
+              const dCur = dt ? getTermLines(f) : [];
+              if (dt && dt.buffer && dt.buffer.active && dCur.length && /[#$]\s*$/.test(dCur[dCur.length - 1])) {
+                clearInterval(dpoll);
+                const dPrompt = dCur[dCur.length - 1];
+                const body = /[#$]\s*$/.test(dockLines[dockLines.length - 1] || '') ? dockLines.slice(0, -1) : dockLines;
+                if (body.length) dt.write('\x1b[2J\x1b[H' + body.join('\r\n') + '\r\n' + dPrompt + ' ');
+                f.focus(); f.contentWindow.focus(); dt.focus(); if (dt.textarea) dt.textarea.focus();
+              }
+            } catch (e) {}
+          }, 80);
+          setTimeout(() => clearInterval(dpoll), 4000);
+        }
+      };
       f.src = getTermUrl();
       f.dataset.loaded = '1';
     }
