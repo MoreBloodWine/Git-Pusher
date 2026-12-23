@@ -488,9 +488,8 @@ if (isset($_GET['action'])) {
         <span class="badge b-green" id="termStatusBadge">Live PTY</span>
       </div>
       <div style="display:flex;align-items:center;gap:6px;">
-        
-        
-        <button onclick="toggleTermCard()">Hide</button>
+          <a class="btn" href="/" target="GitPusherHostTerm" onclick="return popOutTerm(event)" title="Shift+Click for a full tabbed browser window, or Click for a standalone terminal window">Pop Out</a>
+          <button onclick="toggleTermCard()">Hide</button>
       </div>
     </div>
     <div id="termScreen" style="background:#070b12;border:1px solid #1f2937;border-radius:8px;padding:6px;height:340px;min-height:200px;max-height:75vh;resize:vertical;overflow:hidden;">
@@ -710,6 +709,41 @@ function bindTermPaste(f) {
       }
     }, true);
   } catch (e) {}
+}
+function renderPopOutMode() {
+  document.title = 'Host Terminal — GitHub Project Pusher';
+  document.body.style.cssText = 'margin:0;height:100vh;background:#070b12;color:#e2e8f0;font-family:system-ui,-apple-system,sans-serif;overflow:hidden;';
+  document.body.innerHTML =
+    '<div style="height:42px;padding:0 16px;background:#0f172a;border-bottom:1px solid #1e293b;display:flex;align-items:center;justify-content:space-between;">' +
+      '<div style="display:flex;align-items:center;gap:8px;font-size:.86rem;"><strong style="color:#38bdf8;">Host Terminal</strong><span class="badge b-green">Live PTY</span></div>' +
+      '<button id="dockBtn" style="background:#1e293b;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:5px 12px;font-size:.8rem;font-weight:600;cursor:pointer;">Dock Back</button>' +
+    '</div>' +
+    '<iframe id="popFrame" src="about:blank" style="width:100%;height:calc(100vh - 42px);border:none;display:block;background:#070b12;"></iframe>';
+  const pf = document.getElementById('popFrame');
+  pf.onload = () => { bindTermPaste(pf); try { pf.contentWindow.focus(); } catch (e) {} };
+  pf.src = getTermUrl();
+  document.getElementById('dockBtn').onclick = () => {
+    try {
+      if (window.opener && !window.opener.closed) {
+        const pc = window.opener.document.getElementById('termCard');
+        if (pc && pc.style.display === 'none') window.opener.toggleTermCard();
+        window.opener.focus();
+      }
+    } catch (e) {}
+    window.close();
+  };
+}
+if (window.name === 'GitPusherHostTerm') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderPopOutMode);
+  else renderPopOutMode();
+}
+function popOutTerm(e) {
+  const c = document.getElementById('termCard');
+  if (c && c.style.display !== 'none') toggleTermCard();
+  if (e && e.shiftKey) return true;
+  if (e) e.preventDefault();
+  window.open(window.location.href, 'GitPusherHostTerm', 'popup=yes,width=1060,height=680,resizable=yes');
+  return false;
 }
 function toggleTermCard() {
   const c = document.getElementById('termCard');
