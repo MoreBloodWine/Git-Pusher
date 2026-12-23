@@ -634,11 +634,13 @@ if (isset($_GET['action'])) {
     .gh-md pre code { background:transparent; padding:0; font-size:85%; color:#e6edf3; }
     .gh-md blockquote { margin:0 0 16px; padding:0 1em; color:#8b949e; border-left:.25em solid #30363d; }
     .gh-md table { border-collapse:collapse; margin:0 0 16px; width:auto; }
-    .gh-md th, .gh-md td { border:1px solid #30363d; padding:6px 13px; }
-    .gh-md th { background:#161b22; font-weight:600; }
+    .gh-md th, .gh-md td { border:1px solid #30363d !important; padding:6px 13px; }
+    .gh-md th { background:#161b22; font-weight:600; font-size:15px; text-transform:none; letter-spacing:normal; color:#e6edf3; text-align:center; }
     .gh-md a { color:#58a6ff; text-decoration:none; }
     .gh-md a:hover { text-decoration:underline; }
     .gh-md img { max-width:100%; border-radius:6px; border:1px solid #30363d; margin:6px 0; }
+    .gh-md td { text-align:center; }
+    .gh-md td img { display:block; margin:6px auto; }
     .gh-alert { padding:12px 16px; margin:0 0 16px; border-left:4px solid #30363d; border-radius:0 6px 6px 0; background:#161b22; }
     .gh-alert-title { font-weight:700; font-size:.86rem; margin-bottom:4px; display:flex; align-items:center; gap:6px; }
     .gh-alert-caution { border-left-color:#f85149; } .gh-alert-caution .gh-alert-title { color:#f85149; }
@@ -1093,7 +1095,7 @@ function renderGhMarkdown(md, projIdx) {
       const hTag = Math.min(3, lvl); html += '<h' + hTag + '>' + inlineMd(hm[2], projIdx) + '</h' + hTag + '>';
       i++; continue;
     }
-    if (/^\|.+\|$/.test(line.trim()) && i + 1 < src.length && /^\|[\s:-|]+\|$/.test(src[i + 1].trim())) {
+    if (/^\|.+\|$/.test(line.trim()) && i + 1 < src.length && /^\|[\s:\-|]+\|$/.test(src[i + 1].trim())) {
       const parseRow = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
       const headers = parseRow(line); i += 2;
       html += '<table><thead><tr>' + headers.map(h => '<th>' + inlineMd(h, projIdx) + '</th>').join('') + '</tr></thead><tbody>';
@@ -1121,6 +1123,10 @@ function renderGhMarkdown(md, projIdx) {
       }
       html += '</ol>';
       continue;
+    }
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(line.trim())) {
+      html += '<hr style="border:none;border-top:1px solid #21262d;margin:20px 0;">';
+      i++; continue;
     }
     if (!line.trim()) { i++; continue; }
     const pLines = [];
