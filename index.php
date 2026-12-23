@@ -220,8 +220,24 @@ if (isset($_GET['action'])) {
             if (($_GET['raw_img'] ?? '') === '1') { header('Content-Type: ' . $mime); echo $raw; exit; }
             echo json_encode(['ok' => true, 'remote' => $rem, 'size' => $size, 'is_image' => true, 'is_md' => false, 'data_uri' => 'data:' . $mime . ';base64,' . base64_encode($raw)]); exit;
         }
+        if (strpos($raw, "\0") !== false) {
+            echo json_encode(['ok' => false, 'error' => 'Binary file (' . number_format($size) . ' bytes) — preview not supported']); exit;
+        }
+        $truncated = false;
+        if (strlen($raw) > 524288) {
+            $raw = substr($raw, 0, 524288) . "\n\n... [Preview truncated at 512 KB of " . number_format($size) . " bytes] ...";
+            $truncated = true;
+        }
+        if (function_exists('iconv')) {
+            $clean = @iconv('UTF-8', 'UTF-8//IGNORE', $raw);
+            if ($clean !== false) $raw = $clean;
+        }
         $lines = ($raw === '') ? 0 : (substr_count(str_replace("\r\n", "\n", $raw), "\n") + 1);
-        echo json_encode(['ok' => true, 'remote' => $rem, 'size' => $size, 'lines' => $lines, 'is_image' => false, 'is_md' => ($ext === 'md'), 'content' => $raw]); exit;
+        $out = json_encode(['ok' => true, 'remote' => $rem, 'size' => $size, 'lines' => $lines, 'is_image' => false, 'is_md' => ($ext === 'md'), 'content' => $raw], JSON_INVALID_UTF8_SUBSTITUTE);
+        if ($out === false) {
+            echo json_encode(['ok' => false, 'error' => 'Unable to encode file preview']); exit;
+        }
+        echo $out; exit;
     }
 
     if ($act === 'toggle_caution') {
@@ -1048,6 +1064,7 @@ function renderGhMarkdown(md, projIdx) {
   let html = '<div class="gh-md">', i = 0;
   const fenceRe = /^\x60\x60\x60/;
   while (i < src.length) {
+    const prevI = i;
     const line = src[i];
     if (fenceRe.test(line.trim())) {
       const codeLines = []; i++;
@@ -1070,10 +1087,10 @@ function renderGhMarkdown(md, projIdx) {
       html += '<blockquote>' + bLines.map(l => inlineMd(l, projIdx)).join('<br>') + '</blockquote>';
       continue;
     }
-    const hm = line.match(/^(#{1,3})\s+(.+)$/);
+    const hm = line.match(/^(#{1,6})\s+(.+)$/);
     if (hm) {
       const lvl = hm[1].length;
-      html += '<h' + lvl + '>' + inlineMd(hm[2], projIdx) + '</h' + lvl + '>';
+      const hTag = Math.min(3, lvl); html += '<h' + hTag + '>' + inlineMd(hm[2], projIdx) + '</h' + hTag + '>';
       i++; continue;
     }
     if (/^\|.+\|$/.test(line.trim()) && i + 1 < src.length && /^\|[\s:-|]+\|$/.test(src[i + 1].trim())) {
@@ -1110,7 +1127,8 @@ function renderGhMarkdown(md, projIdx) {
     while (i < src.length && src[i].trim() && !/^(?:\x60\x60\x60|>|#{1,3}\s|\s*[-*]\s+|\s*\d+\.\s+|\|.+\|$)/.test(src[i])) {
       pLines.push(inlineMd(src[i], projIdx)); i++;
     }
-    html += '<p>' + pLines.join(' ') + '</p>';
+    if (pLines.length) html += '<p>' + pLines.join(' ') + '</p>';
+    if (i === prevI) { html += '<p>' + inlineMd(src[i], projIdx) + '</p>'; i++; }
   }
   return html + '</div>';
 }
