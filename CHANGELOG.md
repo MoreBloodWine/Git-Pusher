@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.2 — 2026-12-23
+
+### Added
+- **Host Terminal Pop-Out & Persistent Session (`tmux`):** Added a **Pop Out** / **Dock Back** workflow (`Shift+Click` for a full tabbed browser window or `Click` for a standalone window) backed by a persistent host `tmux` session (`gitpusher`) so active terminal output, scrollback history, and working directories transfer seamlessly in both directions.
+
 ## v1.0.1 — 2026-12-21
 ### Added
 - **Integrated Interactive Host Terminal (`git-pusher-term`):** Added a collapsible **Host Terminal** card directly beneath the Self-Sync bar powered by `tsl0922/ttyd` and proxied same-origin via `/term/`, providing a full interactive root PTY bash shell (`clear`, multi-line heredocs, ANSI colors, vertical resize, and **Hide**) without needing an external SSH client.
