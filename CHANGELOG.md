@@ -3,6 +3,7 @@
 ## v1.0.2 — 2026-12-23
 
 ### Added
+- **GitHub-Style Read-Only File Preview Modal:** Clicking any file inside the **File Manifest** modal opens a read-only GitHub-styled preview modal—rendering Markdown files (`.md`) with GitHub headings, tables, code blocks, relative images, and `[!CAUTION]`/`[!NOTE]`/`[!WARNING]` callouts (plus a **Rendered / Raw** toggle), line-numbered code views with **Copy Raw** for source/config files, and inline image previews.
 - **Host Terminal Pop-Out & Dock-Back:** Added **Pop Out** (`Click` for a standalone window, `Shift+Click` for a full tabbed browser window) and **Dock Back** (plus automatic dock-back on window close) with instant keyboard focus and active terminal viewport output transfer in both directions.
 
 ## v1.0.1 — 2026-12-21
