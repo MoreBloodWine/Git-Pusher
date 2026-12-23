@@ -544,7 +544,7 @@ if (isset($_GET['action'])) {
     <div style="display:grid;gap:10px;margin-bottom:14px;">
       <select id="ghRepoSelect"><option value="">Loading repositories from your GitHub profile...</option></select>
       <input type="text" id="addBase" placeholder="Local Folder Path (e.g., /volume1/docker/_git/MyRepo-git)">
-      <input type="text" id="addLaunch" placeholder="Optional Launch URL (e.g., http://192.168.1.35:8090)">
+      <input type="text" id="addLaunch" placeholder="Optional Launch URL (e.g., http://192.168.1.100:8080)">
     </div>
     <div style="display:flex;justify-content:flex-end;gap:8px;"><button onclick="closeModal('addModal')">Cancel</button><button class="primary" onclick="saveProject()">Auto-Index &amp; Link Repo</button></div>
   </div>
@@ -716,12 +716,12 @@ function getTermLines(f) {
     const buf = t && t.buffer && t.buffer.active;
     if (!buf) return [];
     const lines = [];
-    for (let i = 0; i < buf.length; i++) {
+    const startRow = Math.max(0, buf.length - (t.rows || 24));
+    for (let i = startRow; i < buf.length; i++) {
       const l = buf.getLine(i);
       if (l) lines.push(l.translateToString(true));
     }
     while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-    if (lines.length) lines.pop();
     return lines;
   } catch (e) { return []; }
 }
@@ -745,26 +745,42 @@ function renderPopOutMode() {
         const t = pf.contentWindow && pf.contentWindow.term;
         if (t && t.buffer && t.buffer.active) {
           clearInterval(poll);
-          if (carried.length) {
-            t.write('\x1b[2J\x1b[H' + carried.join('\r\n') + '\r\n\x1b[90m--- Popped out from parent terminal ---\x1b[0m\r\n');
+          if (carried.length > 1) {
+            t.write('\x1b[2J\x1b[H' + carried.slice(0, -1).join('\r\n') + '\r\n');
           }
-          pf.contentWindow.focus();
+          window.focus(); pf.focus(); pf.contentWindow.focus(); t.focus(); if (t.textarea) t.textarea.focus(); setTimeout(() => { try { window.focus(); pf.focus(); pf.contentWindow.focus(); t.focus(); if (t.textarea) t.textarea.focus(); } catch (e) {} }, 220);
         }
       } catch (e) {}
     }, 80);
     setTimeout(() => clearInterval(poll), 4000);
   };
   pf.src = getTermUrl();
-  document.getElementById('dockBtn').onclick = () => {
+  const syncBack = () => {
     try {
       if (window.opener && !window.opener.closed) {
+        const backLines = getTermLines(pf);
         const pc = window.opener.document.getElementById('termCard');
+        const pFrame = window.opener.document.getElementById('termFrame');
         if (pc && pc.style.display === 'none') window.opener.toggleTermCard();
+        const pt = pFrame && pFrame.contentWindow && pFrame.contentWindow.term;
+        if (pt && backLines.length) {
+          pt.write('\x1b[2J\x1b[H' + backLines.join('\r\n') + ' ');
+        }
         window.opener.focus();
+        setTimeout(() => {
+          try {
+            pFrame.focus();
+            pFrame.contentWindow.focus();
+            if (pt) pt.focus();
+          } catch (e) {}
+        }, 140);
       }
     } catch (e) {}
-    window.close();
   };
+  let synced = false;
+  const doSyncOnce = () => { if (!synced) { synced = true; syncBack(); } };
+  window.addEventListener('beforeunload', doSyncOnce);
+  document.getElementById('dockBtn').onclick = () => { doSyncOnce(); window.close(); };
 }
 if (window.name === 'GitPusherHostTerm') {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderPopOutMode);
