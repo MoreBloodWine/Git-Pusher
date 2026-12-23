@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-define('APP_VERSION', '1.0.1');
+define('APP_VERSION', '1.0.2');
 $sysTz = trim(@file_get_contents('/etc/timezone') ?: 'America/New_York');
 @date_default_timezone_set($sysTz);
 
@@ -739,7 +739,9 @@ if (window.name === 'GitPusherHostTerm') {
 }
 function popOutTerm(e) {
   const c = document.getElementById('termCard');
+  const f = document.getElementById('termFrame');
   if (c && c.style.display !== 'none') toggleTermCard();
+  if (f) { f.src = 'about:blank'; f.dataset.loaded = ''; }
   if (e && e.shiftKey) return true;
   if (e) e.preventDefault();
   window.open(window.location.href, 'GitPusherHostTerm', 'popup=yes,width=1060,height=680,resizable=yes');
