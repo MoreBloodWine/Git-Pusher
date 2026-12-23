@@ -190,6 +190,40 @@ if (isset($_GET['action'])) {
         echo json_encode(['ok' => true, 'repos' => $list]); exit;
     }
 
+    if ($act === 'preview_file') {
+        $idx = (int)($_GET['idx'] ?? -1);
+        $repo = trim((string)($_GET['repo'] ?? ''));
+        $rem = ltrim(str_replace('\\', '/', (string)($_GET['file'] ?? '')), '/');
+        $SELF_PROJECT['base_dir'] = __DIR__;
+        $projs = all_projects($SELF_PROJECT, $PROJ_FILE, $GIT_ROOT);
+        $proj = null;
+        if ($repo !== '') {
+            foreach ($projs as $cand) { if (strcasecmp((string)($cand['repo'] ?? ''), $repo) === 0) { $proj = $cand; break; } }
+        }
+        if (!$proj && isset($projs[$idx])) $proj = $projs[$idx];
+        if (!$proj || empty($proj['base_dir']) || $rem === '' || strpos($rem, '..') !== false) {
+            echo json_encode(['ok' => false, 'error' => 'Invalid file reference']); exit;
+        }
+        $baseReal = realpath(rtrim($proj['base_dir'], '/'));
+        $targetReal = $baseReal ? realpath($baseReal . '/' . $rem) : false;
+        if (!$baseReal || !$targetReal || strpos($targetReal, $baseReal . DIRECTORY_SEPARATOR) !== 0 || !is_file($targetReal)) {
+            echo json_encode(['ok' => false, 'error' => 'File not found locally']); exit;
+        }
+        if (blocked_filename($rem) !== null) {
+            echo json_encode(['ok' => false, 'error' => 'Blocked sensitive file']); exit;
+        }
+        $ext = strtolower(pathinfo($targetReal, PATHINFO_EXTENSION));
+        $size = (int)filesize($targetReal);
+        $raw = (string)file_get_contents($targetReal);
+        if (in_array($ext, ['png', 'jpg', 'jpeg', 'gif', 'webp'], true)) {
+            $mime = ($ext === 'jpg') ? 'image/jpeg' : ('image/' . $ext);
+            if (($_GET['raw_img'] ?? '') === '1') { header('Content-Type: ' . $mime); echo $raw; exit; }
+            echo json_encode(['ok' => true, 'remote' => $rem, 'size' => $size, 'is_image' => true, 'is_md' => false, 'data_uri' => 'data:' . $mime . ';base64,' . base64_encode($raw)]); exit;
+        }
+        $lines = ($raw === '') ? 0 : (substr_count(str_replace("\r\n", "\n", $raw), "\n") + 1);
+        echo json_encode(['ok' => true, 'remote' => $rem, 'size' => $size, 'lines' => $lines, 'is_image' => false, 'is_md' => ($ext === 'md'), 'content' => $raw]); exit;
+    }
+
     if ($act === 'toggle_caution') {
         $in = json_decode((string)file_get_contents('php://input'), true);
         $idx = (int)($in['idx'] ?? -1);
@@ -550,6 +584,55 @@ if (isset($_GET['action'])) {
   </div>
 </div>
   
+  <div id="filePreviewModal" onclick="if(event.target===this)this.style.display='none'" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,.86);z-index:75;align-items:center;justify-content:center;padding:18px;">
+    <div style="background:#0d1117;border:1px solid #30363d;border-radius:10px;max-width:980px;width:100%;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.7);">
+      <div style="background:#161b22;border-bottom:1px solid #30363d;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <span id="fpTitle" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88rem;font-weight:700;color:#e6edf3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+          <span id="fpMeta" style="font-size:.76rem;color:#8b949e;white-space:nowrap;"></span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button id="fpMdToggle" style="display:none;font-size:.76rem;padding:4px 10px;" onclick="toggleFpMdMode()">Raw</button>
+          <button id="fpCopyBtn" style="font-size:.76rem;padding:4px 10px;" onclick="copyFpRaw(this)">Copy Raw</button>
+          <button style="font-size:.76rem;padding:4px 10px;" onclick="document.getElementById('filePreviewModal').style.display='none'">Close</button>
+        </div>
+      </div>
+      <div id="fpBody" style="overflow:auto;flex:1;background:#0d1117;color:#e6edf3;"></div>
+    </div>
+  </div>
+  <style>
+    .file-row.clickable-file { cursor:pointer; border-radius:6px; padding:6px 8px; margin:0 -8px; transition:background .12s; }
+    .file-row.clickable-file:hover { background:rgba(56,189,248,.09); }
+    .gh-code-table { width:100%; border-collapse:collapse; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.5px; line-height:1.48; }
+    .gh-code-table td { padding:0 12px; border:none; vertical-align:top; }
+    .gh-code-ln { width:1%; min-width:46px; text-align:right; color:#6e7681; user-select:none; padding-right:14px !important; border-right:1px solid #21262d !important; }
+    .gh-code-txt { white-space:pre; color:#e6edf3; tab-size:4; }
+    .gh-code-table tr:hover td { background:rgba(110,118,129,.08); }
+    .gh-md { padding:24px 32px; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif; font-size:15px; line-height:1.6; color:#e6edf3; }
+    .gh-md h1 { font-size:1.85em; font-weight:600; padding-bottom:.3em; border-bottom:1px solid #21262d; margin:0 0 16px; }
+    .gh-md h2 { font-size:1.4em; font-weight:600; padding-bottom:.3em; border-bottom:1px solid #21262d; margin:24px 0 14px; }
+    .gh-md h3 { font-size:1.15em; font-weight:600; margin:20px 0 10px; }
+    .gh-md p { margin:0 0 14px; }
+    .gh-md ul, .gh-md ol { margin:0 0 14px; padding-left:2em; }
+    .gh-md li { margin:4px 0; }
+    .gh-md code { background:rgba(110,118,129,.28); padding:.18em .4em; border-radius:6px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:85%; }
+    .gh-md pre { background:#161b22; border:1px solid #30363d; border-radius:6px; padding:14px 16px; overflow:auto; margin:0 0 16px; }
+    .gh-md pre code { background:transparent; padding:0; font-size:85%; color:#e6edf3; }
+    .gh-md blockquote { margin:0 0 16px; padding:0 1em; color:#8b949e; border-left:.25em solid #30363d; }
+    .gh-md table { border-collapse:collapse; margin:0 0 16px; width:auto; }
+    .gh-md th, .gh-md td { border:1px solid #30363d; padding:6px 13px; }
+    .gh-md th { background:#161b22; font-weight:600; }
+    .gh-md a { color:#58a6ff; text-decoration:none; }
+    .gh-md a:hover { text-decoration:underline; }
+    .gh-md img { max-width:100%; border-radius:6px; border:1px solid #30363d; margin:6px 0; }
+    .gh-alert { padding:12px 16px; margin:0 0 16px; border-left:4px solid #30363d; border-radius:0 6px 6px 0; background:#161b22; }
+    .gh-alert-title { font-weight:700; font-size:.86rem; margin-bottom:4px; display:flex; align-items:center; gap:6px; }
+    .gh-alert-caution { border-left-color:#f85149; } .gh-alert-caution .gh-alert-title { color:#f85149; }
+    .gh-alert-warning { border-left-color:#d29922; } .gh-alert-warning .gh-alert-title { color:#d29922; }
+    .gh-alert-note { border-left-color:#58a6ff; } .gh-alert-note .gh-alert-title { color:#58a6ff; }
+    .gh-alert-tip { border-left-color:#3fb950; } .gh-alert-tip .gh-alert-title { color:#3fb950; }
+    .gh-alert-important { border-left-color:#a371f7; } .gh-alert-important .gh-alert-title { color:#a371f7; }
+  </style>
   <div id="updModal" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,.82);z-index:60;align-items:center;justify-content:center;padding:16px;">
     <div style="background:var(--card);border:1px solid var(--border);border-radius:12px;max-width:620px;width:100%;padding:20px;box-shadow:0 20px 45px rgba(0,0,0,.55);">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
@@ -743,10 +826,12 @@ function renderPopOutMode() {
       try {
         bindTermPaste(pf);
         const t = pf.contentWindow && pf.contentWindow.term;
-        if (t && t.buffer && t.buffer.active) {
+        const curInit = t ? getTermLines(pf) : [];
+        if (t && t.buffer && t.buffer.active && curInit.length && /[#$]\s*$/.test(curInit[curInit.length - 1])) {
           clearInterval(poll);
+          const promptLine = curInit[curInit.length - 1];
           if (carried.length > 1) {
-            t.write('\x1b[2J\x1b[H' + carried.slice(0, -1).join('\r\n') + '\r\n');
+            t.write('\x1b[2J\x1b[H' + carried.slice(0, -1).join('\r\n') + '\r\n' + promptLine + ' ');
           }
           window.focus(); pf.focus(); pf.contentWindow.focus(); t.focus(); if (t.textarea) t.textarea.focus(); setTimeout(() => { try { window.focus(); pf.focus(); pf.contentWindow.focus(); t.focus(); if (t.textarea) t.textarea.focus(); } catch (e) {} }, 220);
         }
@@ -764,6 +849,12 @@ function renderPopOutMode() {
         if (pc && pc.style.display === 'none') window.opener.toggleTermCard();
         const pt = pFrame && pFrame.contentWindow && pFrame.contentWindow.term;
         if (pt && backLines.length) {
+          const last = backLines[backLines.length - 1] || '';
+          if (!/[#$]\s*$/.test(last)) {
+            const pCur = getTermLines(pFrame);
+            const fallbackPrompt = (pCur.length && /[#$]\s*$/.test(pCur[pCur.length - 1])) ? pCur[pCur.length - 1] : 'root@host:~#';
+            backLines.push(fallbackPrompt);
+          }
           pt.write('\x1b[2J\x1b[H' + backLines.join('\r\n') + ' ');
         }
         window.opener.focus();
@@ -848,6 +939,151 @@ async function createLocalFolder(name) {
   showBanner('Created _git/' + d.created + ' (ready for files & screenshots)', true);
   scanProjects(false);
 }
+let fpState = { idx: -1, raw: '', isMd: false, mode: 'rendered' };
+function escHtml(v) { return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function renderGhCode(raw) {
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  let h = '<table class="gh-code-table"><tbody>';
+  for (let i = 0; i < lines.length; i++) {
+    h += '<tr><td class="gh-code-ln">' + (i + 1) + '</td><td class="gh-code-txt">' + escHtml(lines[i]) + '</td></tr>';
+  }
+  return h + '</tbody></table>';
+}
+function inlineMd(txt, projIdx) {
+  let out = escHtml(txt);
+  out = out.replace(/\x60([^\x60]+)\x60/g, (_, c) => '<code>' + c + '</code>');
+  out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
+    const cleanSrc = src.trim().split(/\s+/)[0];
+    const resolved = /^https?:\/\//i.test(cleanSrc) ? cleanSrc : ('?action=preview_file&raw_img=1&idx=' + projIdx + '&repo=' + encodeURIComponent((cachedProjects[projIdx] && cachedProjects[projIdx].repo) || '') + '&file=' + encodeURIComponent(cleanSrc));
+    return '<img src="' + resolved + '" alt="' + alt + '">';
+  });
+  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  return out;
+}
+function renderGhMarkdown(md, projIdx) {
+  const src = md.replace(/\r\n/g, '\n').split('\n');
+  let html = '<div class="gh-md">', i = 0;
+  const fenceRe = /^\x60\x60\x60/;
+  while (i < src.length) {
+    const line = src[i];
+    if (fenceRe.test(line.trim())) {
+      const codeLines = []; i++;
+      while (i < src.length && !fenceRe.test(src[i].trim())) { codeLines.push(escHtml(src[i])); i++; }
+      i++;
+      html += '<pre><code>' + codeLines.join('\n') + '</code></pre>';
+      continue;
+    }
+    const alertM = line.match(/^>\s*\[!(CAUTION|WARNING|NOTE|TIP|IMPORTANT)\]\s*$/i);
+    if (alertM) {
+      const kind = alertM[1].toUpperCase();
+      const bLines = []; i++;
+      while (i < src.length && /^>/.test(src[i])) { bLines.push(src[i].replace(/^>\s?/, '')); i++; }
+      html += '<div class="gh-alert gh-alert-' + kind.toLowerCase() + '"><div class="gh-alert-title">' + kind + '</div><div>' + bLines.map(l => inlineMd(l, projIdx)).join('<br>') + '</div></div>';
+      continue;
+    }
+    if (/^>/.test(line)) {
+      const bLines = [];
+      while (i < src.length && /^>/.test(src[i])) { bLines.push(src[i].replace(/^>\s?/, '')); i++; }
+      html += '<blockquote>' + bLines.map(l => inlineMd(l, projIdx)).join('<br>') + '</blockquote>';
+      continue;
+    }
+    const hm = line.match(/^(#{1,3})\s+(.+)$/);
+    if (hm) {
+      const lvl = hm[1].length;
+      html += '<h' + lvl + '>' + inlineMd(hm[2], projIdx) + '</h' + lvl + '>';
+      i++; continue;
+    }
+    if (/^\|.+\|$/.test(line.trim()) && i + 1 < src.length && /^\|[\s:-|]+\|$/.test(src[i + 1].trim())) {
+      const parseRow = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const headers = parseRow(line); i += 2;
+      html += '<table><thead><tr>' + headers.map(h => '<th>' + inlineMd(h, projIdx) + '</th>').join('') + '</tr></thead><tbody>';
+      while (i < src.length && /^\|.+\|$/.test(src[i].trim())) {
+        html += '<tr>' + parseRow(src[i]).map(c => '<td>' + inlineMd(c, projIdx) + '</td>').join('') + '</tr>';
+        i++;
+      }
+      html += '</tbody></table>';
+      continue;
+    }
+    if (/^\s*[-*]\s+/.test(line)) {
+      html += '<ul>';
+      while (i < src.length && /^\s*[-*]\s+/.test(src[i])) {
+        html += '<li>' + inlineMd(src[i].replace(/^\s*[-*]\s+/, ''), projIdx) + '</li>';
+        i++;
+      }
+      html += '</ul>';
+      continue;
+    }
+    if (/^\s*\d+\.\s+/.test(line)) {
+      html += '<ol>';
+      while (i < src.length && /^\s*\d+\.\s+/.test(src[i])) {
+        html += '<li>' + inlineMd(src[i].replace(/^\s*\d+\.\s+/, ''), projIdx) + '</li>';
+        i++;
+      }
+      html += '</ol>';
+      continue;
+    }
+    if (!line.trim()) { i++; continue; }
+    const pLines = [];
+    while (i < src.length && src[i].trim() && !/^(?:\x60\x60\x60|>|#{1,3}\s|\s*[-*]\s+|\s*\d+\.\s+|\|.+\|$)/.test(src[i])) {
+      pLines.push(inlineMd(src[i], projIdx)); i++;
+    }
+    html += '<p>' + pLines.join(' ') + '</p>';
+  }
+  return html + '</div>';
+}
+function toggleFpMdMode() {
+  fpState.mode = (fpState.mode === 'rendered') ? 'raw' : 'rendered';
+  document.getElementById('fpMdToggle').textContent = (fpState.mode === 'rendered') ? 'Raw' : 'Rendered';
+  document.getElementById('fpBody').innerHTML = (fpState.mode === 'rendered') ? renderGhMarkdown(fpState.raw, fpState.idx) : renderGhCode(fpState.raw);
+}
+function copyFpRaw(btn) {
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(fpState.raw);
+  else { const t = document.createElement('textarea'); t.value = fpState.raw; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+  const orig = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = orig; }, 1600);
+}
+async function openFilePreview(idx, remoteFile) {
+  const modal = document.getElementById('filePreviewModal');
+  const body = document.getElementById('fpBody');
+  const mdBtn = document.getElementById('fpMdToggle');
+  const cpBtn = document.getElementById('fpCopyBtn');
+  document.getElementById('fpTitle').textContent = remoteFile;
+  document.getElementById('fpMeta').textContent = 'Loading...';
+  mdBtn.style.display = 'none'; cpBtn.style.display = 'none';
+  body.innerHTML = '<div style="padding:24px;color:#8b949e;">Loading preview...</div>';
+  modal.style.display = 'flex';
+  let d;
+  try {
+    const repoParam = encodeURIComponent((cachedProjects[idx] && cachedProjects[idx].repo) || '');
+    const r = await fetch('?action=preview_file&idx=' + idx + '&repo=' + repoParam + '&file=' + encodeURIComponent(remoteFile));
+    d = await r.json();
+  } catch (err) {
+    document.getElementById('fpMeta').textContent = '';
+    body.innerHTML = '<div style="padding:24px;color:#f85149;">Preview error: ' + escHtml(err.message || err) + '</div>';
+    return;
+  }
+  if (!d.ok) {
+    document.getElementById('fpMeta').textContent = '';
+    body.innerHTML = '<div style="padding:24px;color:#f85149;">' + escHtml(d.error || 'Unable to preview file') + '</div>';
+    return;
+  }
+  if (d.is_image) {
+    document.getElementById('fpMeta').textContent = fmtNum(d.size) + ' bytes';
+    body.innerHTML = '<div style="padding:24px;text-align:center;"><img src="' + d.data_uri + '" style="max-width:100%;max-height:72vh;border-radius:8px;border:1px solid #30363d;"></div>';
+    return;
+  }
+  fpState = { idx, raw: d.content, isMd: !!d.is_md, mode: 'rendered' };
+  document.getElementById('fpMeta').textContent = fmtNum(d.lines) + ' lines • ' + fmtNum(d.size) + ' bytes';
+  cpBtn.style.display = 'inline-block';
+  if (d.is_md) {
+    mdBtn.style.display = 'inline-block';
+    mdBtn.textContent = 'Raw';
+    body.innerHTML = renderGhMarkdown(d.content, idx);
+  } else {
+    body.innerHTML = renderGhCode(d.content);
+  }
+}
 function openPushModal(idx, pushMode) {
   activeIdx = idx; const p = cachedProjects[idx];
   document.getElementById('modalTitle').textContent = p.name + ' — File Manifest (' + fmtNum(p.changed) + ' Changed / ' + fmtNum(p.total) + ' Total)';
@@ -860,6 +1096,11 @@ function openPushModal(idx, pushMode) {
     if (it.state === 'MISSING_LOCAL') st = '<span class="badge b-red">MISSING_LOCAL LOCAL</span>';
     if (it.blocked) st = '<span class="badge b-red">BLOCKED (' + it.blocked + ')</span>';
     row.innerHTML = `<span style="font-family:monospace;">${it.remote}</span><span>${st}</span>`;
+    if (it.state !== 'MISSING_LOCAL' && !it.blocked) {
+      row.classList.add('clickable-file');
+      row.title = 'Click to preview ' + it.remote;
+      row.onclick = () => openFilePreview(idx, it.remote);
+    }
     list.appendChild(row);
   });
   document.getElementById('pushControls').style.display = pushMode ? 'block' : 'none';
