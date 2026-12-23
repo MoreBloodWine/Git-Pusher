@@ -1,6 +1,3 @@
-> [!CAUTION]
-> **DO NOT USE — LIVE TESTING IN PROGRESS (Updated: 2026-12-23 04:14 AM EST)** This repository is currently undergoing active live testing and deployment verification. Please wait until this notice is removed before cloning or installing.
-
 # GitHub Project Pusher
 
 Lightweight single-container PHP 8.2 web dashboard and project launchpad for comparing local project directories against GitHub repositories and pushing updated files safely with built-in secret, credential, and syntax checks.
@@ -40,7 +37,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
   - Automatically detects web ports from `docker-compose.yml` or `docker-compose.override.yml` to generate instant **Launch** buttons without manual configuration.
   - Automatically indexes images placed inside each project's `screenshots/` directory alongside project files.
 - **Optional UI Repository Linker (`ENABLE_REPO_LINKER`):** Disabled by default (`false`) to keep the interface clean; set `ENABLE_REPO_LINKER: "true"` in `docker-compose.yml` to enable the **+ Link GitHub Repo** button for standalone directories outside `_git` or custom Launch URLs.
-- **Integrated Interactive Host Terminal (`git-pusher-term`):** Collapsible full-width PTY bash shell card (`tsl0922/ttyd`, proxied same-origin via `/term/`) directly beneath the Self-Sync bar for running shell commands, multi-line heredocs, and Docker operations without external SSH. Includes **Pop Out** / **Dock Back** support (**Shift+Click** for a full tabbed window or **Click** for a standalone window) backed by a persistent host `tmux` session so scrollback and working state carry over.
+- **Integrated Interactive Host Terminal (`git-pusher-term`):** Collapsible full-width PTY bash shell card (`tsl0922/ttyd`, proxied same-origin via `/term/`) directly beneath the Self-Sync bar for running shell commands, multi-line heredocs, and Docker operations without external SSH. Includes **Pop Out** (`Click` for a standalone window, `Shift+Click` for a full tabbed window) and **Dock Back** (with auto-dock on window close) that carries active viewport output and locks keyboard focus automatically in both directions.
 - **Live File & Commit Counters:** Displays tracked file counts and total GitHub commit counts per repository (with comma thousands separators for `1,000+`) both in the main table and the Self-Sync bar.
 - **Exact Git Blob SHA-1 Diffing:** Computes standard Git blob SHA-1 hashes (`blob <size>\0<content>`) against remote repository trees so only genuinely modified or new files are queued.
 - **Pre-Push Checks & Balances:**
@@ -56,7 +53,8 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 ## Repository Structure
 - `docker-compose.yml` — Service definition (`php:8.2-apache`, port `8095:80`, `restart: unless-stopped`, `_git` mount, `ENABLE_REPO_LINKER` toggle).
 - `index.php` — Complete single-file PHP backend and web UI.
-- `CHANGELOG.md` — Version history and release notes (`v1.0.0`).
+- `CHANGELOG.md` — Version history and release notes (`v1.0.0` – `v1.0.2`).
+- `ttyd-proxy.conf` — Apache reverse-proxy and WebSocket config for `/term/`.
 - `LICENSE` — MIT License.
 - `projects.example.json` — Optional template manifest for custom fork overlays or custom Launch URLs.
 - `.gitignore` — Excludes local runtime secrets (`.gh_pat`) and local overrides (`projects.json`) from tracking.
@@ -76,7 +74,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
    ```bash
    docker compose up -d
    ```
-4. Open `http://<your-server-ip>:8095`, click **Get / Renew PAT** to generate a GitHub Personal Access Token (`repo` scope for Classic tokens or `Contents: Read and write` for Fine-Grained tokens), paste it into **Update GitHub PAT**, and press **Enter** (or click **Save PAT**).
+4. Open `http://<your-server-ip>:8095`, click **Get / Renew PAT** to generate a GitHub Personal Access Token (`repo` scope for Classic tokens or `Contents: Read and write` for Fine-Grained tokens), paste it into **Paste GitHub PAT (hidden)**, and press **Enter** (or click **Save PAT**).
 
 ## Security Notes
 - `.gh_pat` and `projects.json` are excluded via `.gitignore` and hard-blocked inside `index.php` so tokens and local directory paths are never pushed to GitHub.
