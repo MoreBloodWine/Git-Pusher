@@ -1,3 +1,6 @@
+> [!CAUTION]
+> **DO NOT USE — LIVE TESTING IN PROGRESS (Updated: 2026-12-23 04:14 AM EST)** This repository is currently undergoing active live testing and deployment verification. Please wait until this notice is removed before cloning or installing.
+
 # GitHub Project Pusher
 
 Lightweight single-container PHP 8.2 web dashboard and project launchpad for comparing local project directories against GitHub repositories and pushing updated files safely with built-in secret, credential, and syntax checks.
@@ -84,3 +87,7 @@ If **GitHub Project Pusher** saves you time on your self-hosted stack, please co
 ![ETH QR Code](screenshots/eth-qr.png)
 
 - **ETH:** `0x6005b62eFA83a46913Bc7D4C1Cc6617c1eFf3360`
+
+### Host Terminal Pop-Out & Session Persistence
+* **Pop Out / Dock Back:** Click **Pop Out** (or **Shift+Click** for a full tabbed browser window) to detach the Host Terminal into its own window, and **Dock Back** to return to the inline card.
+* **Persistent Session (`tmux`):** Automatically attaches to a shared host `tmux` session (`gitpusher`) when `tmux` is installed on the host so scrollback output, command history, and working directories stay intact across **Pop Out**, **Dock Back**, and page reloads.
