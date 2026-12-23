@@ -840,8 +840,8 @@ function renderPopOutMode() {
   pf.src = getTermUrl();
   const syncBack = () => {
     try {
+      const backLines = getTermLines(pf);
       if (window.opener && !window.opener.closed) {
-        const backLines = getTermLines(pf);
         const pc = window.opener.document.getElementById('termCard');
         const pFrame = window.opener.document.getElementById('termFrame');
         if (pc && pc.style.display === 'none') window.opener.toggleTermCard();
@@ -867,6 +867,11 @@ function renderPopOutMode() {
             if (pt) pt.focus();
           } catch (e) {}
         }, 140);
+        return;
+      }
+      if (backLines.length) {
+        try { localStorage.setItem('gitpusher_dock_lines', JSON.stringify({ ts: Date.now(), lines: backLines })); } catch (e) {}
+        try { const bc = new BroadcastChannel('gitpusher_term_sync'); bc.postMessage({ type: 'dock_back', lines: backLines }); bc.close(); } catch (e) {}
       }
     } catch (e) {}
   };
@@ -888,6 +893,60 @@ function popOutTerm(e) {
   if (e) e.preventDefault();
   window.open(window.location.href, 'GitPusherHostTerm', 'popup=yes,width=1060,height=680,resizable=yes');
   return false;
+}
+function receiveExternalDock(lines) {
+  if (!Array.isArray(lines) || !lines.length) return;
+  const c = document.getElementById('termCard');
+  const f = document.getElementById('termFrame');
+  if (!c || !f) return;
+  const pt = f.contentWindow && f.contentWindow.term;
+  if (c.style.display === 'none' || !c.style.display) {
+    if (pt && pt.buffer && pt.buffer.active) {
+      toggleTermCard();
+      const last = lines[lines.length - 1] || '';
+      if (!/[#$]\s*$/.test(last)) {
+        const pCur = getTermLines(f);
+        lines.push((pCur.length && /[#$]\s*$/.test(pCur[pCur.length - 1])) ? pCur[pCur.length - 1] : 'root@host:~#');
+      }
+      pt.write('\x1b[2J\x1b[H' + lines.join('\r\n') + ' ');
+      setTimeout(() => { try { f.focus(); f.contentWindow.focus(); pt.focus(); if (pt.textarea) pt.textarea.focus(); } catch (e) {} }, 140);
+    } else {
+      window._pendingDockLines = lines.slice();
+      toggleTermCard();
+    }
+  } else if (pt && pt.buffer && pt.buffer.active) {
+    const last = lines[lines.length - 1] || '';
+    if (!/[#$]\s*$/.test(last)) {
+      const pCur = getTermLines(f);
+      lines.push((pCur.length && /[#$]\s*$/.test(pCur[pCur.length - 1])) ? pCur[pCur.length - 1] : 'root@host:~#');
+    }
+    pt.write('\x1b[2J\x1b[H' + lines.join('\r\n') + ' ');
+    setTimeout(() => { try { f.focus(); f.contentWindow.focus(); pt.focus(); if (pt.textarea) pt.textarea.focus(); } catch (e) {} }, 140);
+  }
+}
+if (window.name !== 'GitPusherHostTerm') {
+  try {
+    const bc = new BroadcastChannel('gitpusher_term_sync');
+    bc.onmessage = (ev) => {
+      if (ev && ev.data && ev.data.type === 'dock_back') {
+        try { localStorage.removeItem('gitpusher_dock_lines'); } catch (e) {}
+        receiveExternalDock(ev.data.lines);
+        try { window.focus(); } catch (e) {}
+      }
+    };
+  } catch (e) {}
+  window.addEventListener('DOMContentLoaded', () => {
+    try {
+      const raw = localStorage.getItem('gitpusher_dock_lines');
+      if (raw) {
+        localStorage.removeItem('gitpusher_dock_lines');
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.lines) && (Date.now() - (parsed.ts || 0)) < 300000) {
+          receiveExternalDock(parsed.lines);
+        }
+      }
+    } catch (e) {}
+  });
 }
 function toggleTermCard() {
   const c = document.getElementById('termCard');
