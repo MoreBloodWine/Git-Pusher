@@ -40,7 +40,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
   - Automatically detects web ports from `docker-compose.yml` or `docker-compose.override.yml` to generate instant **Launch** buttons without manual configuration.
   - Automatically indexes images placed inside each project's `screenshots/` directory alongside project files.
 - **Optional UI Repository Linker (`ENABLE_REPO_LINKER`):** Disabled by default (`false`) to keep the interface clean; set `ENABLE_REPO_LINKER: "true"` in `docker-compose.yml` to enable the **+ Link GitHub Repo** button for standalone directories outside `_git` or custom Launch URLs.
-- **Integrated Interactive Host Terminal (`git-pusher-term`):** Collapsible full-width PTY bash shell card (`tsl0922/ttyd`, proxied same-origin via `/term/`) directly beneath the Self-Sync bar for running shell commands, multi-line heredocs, and Docker operations without external SSH.
+- **Integrated Interactive Host Terminal (`git-pusher-term`):** Collapsible full-width PTY bash shell card (`tsl0922/ttyd`, proxied same-origin via `/term/`) directly beneath the Self-Sync bar for running shell commands, multi-line heredocs, and Docker operations without external SSH. Includes **Pop Out** / **Dock Back** support (**Shift+Click** for a full tabbed window or **Click** for a standalone window) backed by a persistent host `tmux` session so scrollback and working state carry over.
 - **Live File & Commit Counters:** Displays tracked file counts and total GitHub commit counts per repository (with comma thousands separators for `1,000+`) both in the main table and the Self-Sync bar.
 - **Exact Git Blob SHA-1 Diffing:** Computes standard Git blob SHA-1 hashes (`blob <size>\0<content>`) against remote repository trees so only genuinely modified or new files are queued.
 - **Pre-Push Checks & Balances:**
@@ -87,7 +87,3 @@ If **GitHub Project Pusher** saves you time on your self-hosted stack, please co
 ![ETH QR Code](screenshots/eth-qr.png)
 
 - **ETH:** `0x6005b62eFA83a46913Bc7D4C1Cc6617c1eFf3360`
-
-### Host Terminal Pop-Out & Session Persistence
-* **Pop Out / Dock Back:** Click **Pop Out** (or **Shift+Click** for a full tabbed browser window) to detach the Host Terminal into its own window, and **Dock Back** to return to the inline card.
-* **Persistent Session (`tmux`):** Automatically attaches to a shared host `tmux` session (`gitpusher`) when `tmux` is installed on the host so scrollback output, command history, and working directories stay intact across **Pop Out**, **Dock Back**, and page reloads.
