@@ -592,8 +592,6 @@ if (isset($_GET['action'])) {
           <span id="fpMeta" style="font-size:.76rem;color:#8b949e;white-space:nowrap;"></span>
         </div>
         <div style="display:flex;align-items:center;gap:6px;">
-          <button id="fpMdToggle" style="display:none;font-size:.76rem;padding:4px 10px;" onclick="toggleFpMdMode()">Raw</button>
-          <button id="fpCopyBtn" style="font-size:.76rem;padding:4px 10px;" onclick="copyFpRaw(this)">Copy Raw</button>
           <button style="font-size:.76rem;padding:4px 10px;" onclick="document.getElementById('filePreviewModal').style.display='none'">Close</button>
         </div>
       </div>
@@ -1046,11 +1044,8 @@ function copyFpRaw(btn) {
 async function openFilePreview(idx, remoteFile) {
   const modal = document.getElementById('filePreviewModal');
   const body = document.getElementById('fpBody');
-  const mdBtn = document.getElementById('fpMdToggle');
-  const cpBtn = document.getElementById('fpCopyBtn');
   document.getElementById('fpTitle').textContent = remoteFile;
   document.getElementById('fpMeta').textContent = 'Loading...';
-  mdBtn.style.display = 'none'; cpBtn.style.display = 'none';
   body.innerHTML = '<div style="padding:24px;color:#8b949e;">Loading preview...</div>';
   modal.style.display = 'flex';
   let d;
@@ -1075,10 +1070,7 @@ async function openFilePreview(idx, remoteFile) {
   }
   fpState = { idx, raw: d.content, isMd: !!d.is_md, mode: 'rendered' };
   document.getElementById('fpMeta').textContent = fmtNum(d.lines) + ' lines • ' + fmtNum(d.size) + ' bytes';
-  cpBtn.style.display = 'inline-block';
   if (d.is_md) {
-    mdBtn.style.display = 'inline-block';
-    mdBtn.textContent = 'Raw';
     body.innerHTML = renderGhMarkdown(d.content, idx);
   } else {
     body.innerHTML = renderGhCode(d.content);
