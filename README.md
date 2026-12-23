@@ -15,11 +15,11 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 ### File Manifest & Exact Git Blob SHA-1 Diff Modal
 ![File Manifest Modal](screenshots/manifest.png)
 
-### First-Time Cold-Start Screen
-![First-Time Cold-Start Screen](screenshots/cold-start.png)
-
 ### GitHub-Style Read-Only File Preview Modal
 ![GitHub-Style Read-Only File Preview Modal](screenshots/file-preview.png)
+
+### First-Time Cold-Start Screen
+![First-Time Cold-Start Screen](screenshots/cold-start.png)
 
 ## Practical Use Cases
 - **Headless NAS & Docker Workflows:** Manage and push multiple GitHub repositories directly from a browser without installing full Git toolchains on the host OS or crafting one-off `docker run` push commands.
