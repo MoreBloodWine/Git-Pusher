@@ -710,6 +710,21 @@ function bindTermPaste(f) {
     }, true);
   } catch (e) {}
 }
+function getTermLines(f) {
+  try {
+    const t = f && f.contentWindow && f.contentWindow.term;
+    const buf = t && t.buffer && t.buffer.active;
+    if (!buf) return [];
+    const lines = [];
+    for (let i = 0; i < buf.length; i++) {
+      const l = buf.getLine(i);
+      if (l) lines.push(l.translateToString(true));
+    }
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    if (lines.length) lines.pop();
+    return lines;
+  } catch (e) { return []; }
+}
 function renderPopOutMode() {
   document.title = 'Host Terminal — GitHub Project Pusher';
   document.body.style.cssText = 'margin:0;height:100vh;background:#070b12;color:#e2e8f0;font-family:system-ui,-apple-system,sans-serif;overflow:hidden;';
@@ -720,7 +735,25 @@ function renderPopOutMode() {
     '</div>' +
     '<iframe id="popFrame" src="about:blank" style="width:100%;height:calc(100vh - 42px);border:none;display:block;background:#070b12;"></iframe>';
   const pf = document.getElementById('popFrame');
-  pf.onload = () => { bindTermPaste(pf); try { pf.contentWindow.focus(); } catch (e) {} };
+  let carried = [];
+  try { if (window.opener && !window.opener.closed && Array.isArray(window.opener._carriedTermLines)) { carried = window.opener._carriedTermLines.slice(); window.opener._carriedTermLines = []; } } catch (e) {}
+  pf.onload = () => {
+    bindTermPaste(pf);
+    const poll = setInterval(() => {
+      try {
+        bindTermPaste(pf);
+        const t = pf.contentWindow && pf.contentWindow.term;
+        if (t && t.buffer && t.buffer.active) {
+          clearInterval(poll);
+          if (carried.length) {
+            t.write('\x1b[2J\x1b[H' + carried.join('\r\n') + '\r\n\x1b[90m--- Popped out from parent terminal ---\x1b[0m\r\n');
+          }
+          pf.contentWindow.focus();
+        }
+      } catch (e) {}
+    }, 80);
+    setTimeout(() => clearInterval(poll), 4000);
+  };
   pf.src = getTermUrl();
   document.getElementById('dockBtn').onclick = () => {
     try {
@@ -740,8 +773,8 @@ if (window.name === 'GitPusherHostTerm') {
 function popOutTerm(e) {
   const c = document.getElementById('termCard');
   const f = document.getElementById('termFrame');
+  window._carriedTermLines = getTermLines(f);
   if (c && c.style.display !== 'none') toggleTermCard();
-  if (f) { f.src = 'about:blank'; f.dataset.loaded = ''; }
   if (e && e.shiftKey) return true;
   if (e) e.preventDefault();
   window.open(window.location.href, 'GitPusherHostTerm', 'popup=yes,width=1060,height=680,resizable=yes');
