@@ -18,6 +18,9 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 ### First-Time Cold-Start Screen
 ![First-Time Cold-Start Screen](screenshots/cold-start.png)
 
+### GitHub-Style Read-Only File Preview Modal
+![GitHub-Style Read-Only File Preview Modal](screenshots/file-preview.png)
+
 ## Practical Use Cases
 - **Headless NAS & Docker Workflows:** Manage and push multiple GitHub repositories directly from a browser without installing full Git toolchains on the host OS or crafting one-off `docker run` push commands.
 - **New Project Launchpad:** Pre-create an empty repository on GitHub, spot it immediately in the dashboard as a dimmed **No Local Folder** entry, and click **Create Folder** to auto-provision `<RepoName>-git` with a ready-to-use `screenshots/` directory.
