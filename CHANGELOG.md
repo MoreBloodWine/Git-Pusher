@@ -3,7 +3,7 @@
 ## v1.0.2 — 2026-12-23
 
 ### Added
-- **Host Terminal Pop-Out & Persistent Session (`tmux`):** Added a **Pop Out** / **Dock Back** workflow (`Shift+Click` for a full tabbed browser window or `Click` for a standalone window) backed by a persistent host `tmux` session (`gitpusher`) so active terminal output, scrollback history, and working directories transfer seamlessly in both directions.
+- **Host Terminal Pop-Out & Dock-Back:** Added **Pop Out** (`Click` for a standalone window, `Shift+Click` for a full tabbed browser window) and **Dock Back** (plus automatic dock-back on window close) with instant keyboard focus and active terminal viewport output transfer in both directions.
 
 ## v1.0.1 — 2026-12-21
 ### Added
