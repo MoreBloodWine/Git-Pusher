@@ -1,6 +1,3 @@
-> [!CAUTION]
-> **DO NOT USE — LIVE TESTING IN PROGRESS (Updated: 2026-12-23 05:31 AM EST)** This repository is currently undergoing active live testing and deployment verification. Please wait until this notice is removed before cloning or installing.
-
 # GitHub Project Pusher
 
 Lightweight single-container PHP 8.2 web dashboard and project launchpad for comparing local project directories against GitHub repositories and pushing updated files safely with built-in secret, credential, and syntax checks.
@@ -44,8 +41,8 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 - **Live File & Commit Counters:** Displays tracked file counts and total GitHub commit counts per repository (with comma thousands separators for `1,000+`) both in the main table and the Self-Sync bar.
 - **Exact Git Blob SHA-1 Diffing:** Computes standard Git blob SHA-1 hashes (`blob <size>\0<content>`) against remote repository trees so only genuinely modified or new files are queued.
 - **GitHub-Style Read-Only File Preview Modal:** Click any file inside the **File Manifest** modal to inspect it in a full GitHub-styled dark reader before pushing:
-  - **Rendered GitHub Flavored Markdown (`.md`):** Renders headings, pipe tables, fenced code blocks, relative `screenshots/*` images, and GitHub alert callouts (`[!CAUTION]`, `[!WARNING]`, `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`) with a one-click **Rendered / Raw** toggle.
-  - **Line-Numbered Source & Config Viewer:** Displays `.php`, `.js`, `.json`, `.yml`, `.lua`, `.css`, and config files with a non-copyable line-number gutter, line/byte metadata, and a **Copy Raw** button.
+  - **Rendered GitHub Flavored Markdown (`.md`):** Renders headings, pipe tables, fenced code blocks, relative `screenshots/*` images, and GitHub alert callouts (`[!CAUTION]`, `[!WARNING]`, `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`).
+  - **Line-Numbered Source & Config Viewer:** Displays `.php`, `.js`, `.json`, `.yml`, `.lua`, `.css`, and config files with a non-copyable line-number gutter and line/byte metadata.
   - **Inline Image Preview:** Displays PNG/JPG/WebP/GIF assets directly inside the modal with exact byte-size metadata.
 - **Pre-Push Checks & Balances:**
   - **Strict Case-Sensitive `PUSHNOW` Confirmation Guard:** Prevents accidental pushes by requiring exact uppercase `PUSHNOW` before executing any upload.
