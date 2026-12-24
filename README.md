@@ -1,6 +1,3 @@
-> [!CAUTION]
-> **DO NOT USE — LIVE TESTING IN PROGRESS (Updated: 2026-12-23 10:39 PM EST)** This repository is currently undergoing active live testing and deployment verification. Please wait until this notice is removed before cloning or installing.
-
 # GitHub Project Pusher
 
 Lightweight single-container PHP 8.2 web dashboard and project launchpad for comparing local project directories against GitHub repositories and pushing updated files safely with built-in secret, credential, and syntax checks.
@@ -45,7 +42,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 - **Optional UI Repository Linker (`ENABLE_REPO_LINKER`):** Disabled by default (`false`) to keep the interface clean; set `ENABLE_REPO_LINKER: "true"` in `docker-compose.yml` to enable the **+ Link GitHub Repo** button for standalone directories outside `_git` or custom Launch URLs.
 - **Integrated Interactive Host Terminal (`git-pusher-term`):** Collapsible full-width PTY bash shell card (`tsl0922/ttyd`, proxied same-origin via `/term/`) directly beneath the Self-Sync bar for running shell commands, multi-line heredocs, and Docker operations without external SSH. Includes **Pop Out** (`Click` for a standalone window, `Shift+Click` for a full tabbed window) and **Dock Back** (with auto-dock on window close) that carries active viewport output, locks keyboard focus in both directions, and recovers dock-back across refreshed or reopened dashboard tabs via BroadcastChannel and localStorage.
 - **Live File & Commit Counters:** Displays tracked file counts and total GitHub commit counts per repository (with comma thousands separators for `1,000+`) both in the main table and the Self-Sync bar.
-- **Automatic Live Runtime Directory Sync (`live_dir`):** Silently mirrors modified tracked files from a live container runtime folder (mounted via `/volume1/docker:/host_docker`) into its `_git/<RepoName>-git` overlay before every scan, preview, and push—auto-detecting matching `/host_docker/<project>` folders (or optional `"live_dir"` paths in `projects.json`) so live server edits are never missed.
+- **Automatic Live Runtime Directory Sync (`live_dir` + `.gitignore` Engine):** Silently mirrors modified tracked files and brand-new files inside tracked subfolders from a live container runtime folder (`/volume1/docker:/host_docker`) into `_git/<RepoName>-git` before every scan, preview, and push—honoring each repo's `.gitignore` rules, protecting root `.gitignore`/`LICENSE` from shared parent folders, and surfacing explicit red error badges if a sync write ever fails.
 - **Exact Git Blob SHA-1 Diffing:** Computes standard Git blob SHA-1 hashes (`blob <size>\0<content>`) against remote repository trees so only genuinely modified or new files are queued.
 - **GitHub-Style Read-Only File Preview Modal:** Click any file inside the **File Manifest** modal to inspect it in a full GitHub-styled dark reader before pushing:
   - **Rendered GitHub Flavored Markdown (`.md`):** Renders headings, pipe tables, fenced code blocks, relative `screenshots/*` images, and GitHub alert callouts (`[!CAUTION]`, `[!WARNING]`, `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`).
@@ -62,7 +59,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 - **Built-In Release Checker & One-Click Self-Updater:** Checks GitHub Releases (`MoreBloodWine/Git-Pusher`) against the local version, previews `CHANGELOG.md` notes, and applies updates in-place after `php -l` syntax verification without touching `.gh_pat` or `projects.json`.
 
 ## Repository Structure
-- `docker-compose.yml` — Service definition (`php:8.2-apache`, port `8095:80`, `restart: unless-stopped`, `_git` mount, `ENABLE_REPO_LINKER` toggle).
+- `docker-compose.yml` — Service definition (`php:8.2-apache`, `user: "0:0"`, port `8095:80`, `restart: unless-stopped`, `_git` & `/host_docker` mounts, `ENABLE_REPO_LINKER` toggle).
 - `index.php` — Complete single-file PHP backend and web UI.
 - `CHANGELOG.md` — Version history and release notes (`v1.0.0` – `v1.0.4`).
 - `ttyd-proxy.conf` — Apache reverse-proxy and WebSocket config for `/term/`.
