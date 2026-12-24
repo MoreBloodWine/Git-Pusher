@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.4 — 2026-12-23
+### Fixed
+- **New-File Mirroring Inside Tracked Live Subdirectories:** Enhanced `sync_live_dir()` so brand-new non-blocked files created inside tracked top-level subfolders (such as `web/player_addons/*` or new `.php` endpoints) on the live runtime directory are automatically mirrored into `_git/<RepoName>-git` before every scan, preview, and push.
+
 ## v1.0.3 — 2026-12-23
 ### Changed
 - **Expanded Header Layout Width (`1180px`):** Increased `.wrap` minimum width from `1100px` to `1180px` so multi-digit release badges (`v20.0.0`) and `Update Available: v20.0.0` pills fit on a single header line without wrapping.
