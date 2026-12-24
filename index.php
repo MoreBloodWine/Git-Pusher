@@ -108,6 +108,7 @@ function resolve_live_dir(string $short, string $baseDir, array $savedEntry = []
     $cfg = trim((string)($savedEntry['live_dir'] ?? ''));
     if ($cfg !== '' && is_dir($cfg)) return rtrim($cfg, '/');
     if (!is_dir($hostDocker) || $baseDir === '' || !is_dir($baseDir)) return '';
+    $skip = ['README.md', 'CHANGELOG.md', 'LICENSE', 'screenshots', 'docker-compose.yml', 'docker-compose.override.yml', 'Dockerfile', 'index.php'];
     $cands = [strtolower($short)];
     if (strpos($short, '-') !== false) $cands[] = strtolower(explode('-', $short)[0]);
     foreach (array_unique($cands) as $c) {
@@ -117,6 +118,21 @@ function resolve_live_dir(string $short, string $baseDir, array $savedEntry = []
         foreach ((@scandir($baseDir) ?: []) as $item) {
             if ($item[0] === '.' || $item === 'README.md' || $item === 'CHANGELOG.md' || $item === 'LICENSE' || $item === 'screenshots') continue;
             if (file_exists($candDir . '/' . $item)) return $candDir;
+        }
+    }
+    $uniqueFiles = [];
+    foreach ((@scandir($baseDir) ?: []) as $item) {
+        if ($item[0] === '.' || in_array($item, $skip, true)) continue;
+        if (is_file($baseDir . '/' . $item)) $uniqueFiles[] = $item;
+    }
+    if ($uniqueFiles) {
+        foreach ((@scandir($hostDocker) ?: []) as $dir) {
+            if ($dir[0] === '.' || $dir === '_git') continue;
+            $candDir = $hostDocker . '/' . $dir;
+            if (!is_dir($candDir) || realpath($candDir) === realpath($baseDir)) continue;
+            foreach ($uniqueFiles as $uf) {
+                if (is_file($candDir . '/' . $uf)) return $candDir;
+            }
         }
     }
     return '';
