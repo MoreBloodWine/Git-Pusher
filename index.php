@@ -176,11 +176,11 @@ function sync_live_dir(string $liveDir, string $baseDir, ?string &$errOut = null
         $dSha = git_blob_sha($dst);
         if ($sSha !== null && $sSha !== $dSha) {
             $raw = @file_get_contents($src);
-            if ($raw !== false && @file_put_contents($dst, $raw) !== false) {
-                @chmod($dst, 0666);
-                $synced++;
-            } else {
-                $errOut = 'Live sync failed writing ' . $rel;
+            if ($raw !== false) {
+                if (@file_put_contents($dst, $raw) === false) { @unlink($dst); }
+                if (@file_put_contents($dst, $raw) !== false) { @chmod($dst, 0666); $synced++; } else {
+                    $errOut = 'Live sync failed writing ' . $rel;
+                }
             }
         }
     }
