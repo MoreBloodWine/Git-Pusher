@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-define('APP_VERSION', '1.0.3');
+define('APP_VERSION', '1.0.4');
 $sysTz = trim(@file_get_contents('/etc/timezone') ?: 'America/New_York');
 @date_default_timezone_set($sysTz);
 
@@ -126,6 +126,7 @@ function sync_live_dir(string $liveDir, string $baseDir): int {
     if ($liveDir === '' || $baseDir === '' || !is_dir($liveDir) || !is_dir($baseDir)) return 0;
     if (realpath($liveDir) === realpath($baseDir)) return 0;
     $synced = 0;
+    // 1. Sync all existing tracked files from liveDir -> baseDir
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($baseDir, FilesystemIterator::SKIP_DOTS));
     foreach ($it as $f) {
         if (!$f->isFile()) continue;
@@ -139,6 +140,30 @@ function sync_live_dir(string $liveDir, string $baseDir): int {
         $dSha = git_blob_sha($dst);
         if ($sSha !== null && $sSha !== $dSha) {
             $raw = @file_get_contents($src);
+            if ($raw !== false && @file_put_contents($dst, $raw) !== false) {
+                @chmod($dst, 0666);
+                $synced++;
+            }
+        }
+    }
+    // 2. Mirror any NEW non-blocked files created inside tracked top-level subdirectories (e.g. web/*)
+    foreach ((@scandir($baseDir) ?: []) as $top) {
+        if ($top === '.' || $top === '..' || $top[0] === '.' || $top === 'screenshots') continue;
+        $dstSub = $baseDir . '/' . $top;
+        $srcSub = $liveDir . '/' . $top;
+        if (!is_dir($dstSub) || !is_dir($srcSub)) continue;
+        $sit = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($srcSub, FilesystemIterator::SKIP_DOTS));
+        foreach ($sit as $sf) {
+            if (!$sf->isFile()) continue;
+            $subRel = ltrim(str_replace($srcSub, '', $sf->getPathname()), '/');
+            $rel = $top . '/' . $subRel;
+            if (strpos($rel, '.git/') === 0 || in_array(basename($rel), ['.DS_Store'], true)) continue;
+            if (blocked_filename($rel) !== null) continue;
+            $dst = $baseDir . '/' . $rel;
+            if (is_file($dst)) continue;
+            $dstDir = dirname($dst);
+            if (!is_dir($dstDir)) { @mkdir($dstDir, 0777, true); @chmod($dstDir, 0777); }
+            $raw = @file_get_contents($sf->getPathname());
             if ($raw !== false && @file_put_contents($dst, $raw) !== false) {
                 @chmod($dst, 0666);
                 $synced++;
