@@ -4,9 +4,10 @@
     "repo": "YourUser/ExampleRepo",
     "branch": "main",
     "launch_url": "http://localhost:8080",
-    "base_dir": "/volume1/docker/_git/ExampleRepo-git",
+    "base_dir": "/projects_git/ExampleRepo-git",
+    "live_dir": "/host_docker/exampleproject",
     "files": [
-      {"local": "/volume1/docker/_git/ExampleRepo-git/README.md", "remote": "README.md"}
+      {"local": "/projects_git/ExampleRepo-git/README.md", "remote": "README.md"}
     ]
   }
 ]
