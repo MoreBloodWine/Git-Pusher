@@ -64,7 +64,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 ## Repository Structure
 - `docker-compose.yml` — Service definition (`php:8.2-apache`, port `8095:80`, `restart: unless-stopped`, `_git` mount, `ENABLE_REPO_LINKER` toggle).
 - `index.php` — Complete single-file PHP backend and web UI.
-- `CHANGELOG.md` — Version history and release notes (`v1.0.0` – `v1.0.3`).
+- `CHANGELOG.md` — Version history and release notes (`v1.0.0` – `v1.0.4`).
 - `ttyd-proxy.conf` — Apache reverse-proxy and WebSocket config for `/term/`.
 - `LICENSE` — MIT License.
 - `projects.example.json` — Optional template manifest for custom fork overlays or custom Launch URLs.
