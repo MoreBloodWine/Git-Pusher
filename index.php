@@ -122,17 +122,37 @@ function resolve_live_dir(string $short, string $baseDir, array $savedEntry = []
     return '';
 }
 
-function sync_live_dir(string $liveDir, string $baseDir): int {
+function is_gitignored(string $rel, string $baseDir): bool {
+    $rel = ltrim(str_replace('\\', '/', $rel), '/');
+    if ($rel === '.gitignore' || $rel === 'LICENSE') return true;
+    $giFile = rtrim($baseDir, '/') . '/.gitignore';
+    if (!is_file($giFile)) return false;
+    $lines = @file($giFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+    $ignored = false;
+    foreach ($lines as $raw) {
+        $pat = trim($raw);
+        if ($pat === '' || $pat[0] === '#') continue;
+        $neg = ($pat[0] === '!');
+        if ($neg) $pat = ltrim(substr($pat, 1));
+        $dirOnly = (substr($pat, -1) === '/');
+        $pat = trim($pat, '/');
+        if ($pat === '') continue;
+        $rx = '#^(?:.+/)?' . str_replace(['\*', '\?'], ['.*', '.'], preg_quote($pat, '#')) . ($dirOnly ? '/.+$' : '(?:/.*)?$') . '#';
+        if (preg_match($rx, $rel)) $ignored = !$neg;
+    }
+    return $ignored;
+}
+
+function sync_live_dir(string $liveDir, string $baseDir, ?string &$errOut = null): int {
     if ($liveDir === '' || $baseDir === '' || !is_dir($liveDir) || !is_dir($baseDir)) return 0;
     if (realpath($liveDir) === realpath($baseDir)) return 0;
     $synced = 0;
-    // 1. Sync all existing tracked files from liveDir -> baseDir
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($baseDir, FilesystemIterator::SKIP_DOTS));
     foreach ($it as $f) {
         if (!$f->isFile()) continue;
         $rel = ltrim(str_replace($baseDir, '', $f->getPathname()), '/');
         if (strpos($rel, '.git/') === 0 || $rel === '.git') continue;
-        if (blocked_filename($rel) !== null) continue;
+        if (blocked_filename($rel) !== null || is_gitignored($rel, $baseDir)) continue;
         $src = $liveDir . '/' . $rel;
         if (!is_file($src)) continue;
         $dst = $f->getPathname();
@@ -143,10 +163,11 @@ function sync_live_dir(string $liveDir, string $baseDir): int {
             if ($raw !== false && @file_put_contents($dst, $raw) !== false) {
                 @chmod($dst, 0666);
                 $synced++;
+            } else {
+                $errOut = 'Live sync failed writing ' . $rel;
             }
         }
     }
-    // 2. Mirror any NEW non-blocked files created inside tracked top-level subdirectories (e.g. web/*)
     foreach ((@scandir($baseDir) ?: []) as $top) {
         if ($top === '.' || $top === '..' || $top[0] === '.' || $top === 'screenshots') continue;
         $dstSub = $baseDir . '/' . $top;
@@ -158,15 +179,26 @@ function sync_live_dir(string $liveDir, string $baseDir): int {
             $subRel = ltrim(str_replace($srcSub, '', $sf->getPathname()), '/');
             $rel = $top . '/' . $subRel;
             if (strpos($rel, '.git/') === 0 || in_array(basename($rel), ['.DS_Store'], true)) continue;
-            if (blocked_filename($rel) !== null) continue;
+            if (blocked_filename($rel) !== null || is_gitignored($rel, $baseDir)) continue;
             $dst = $baseDir . '/' . $rel;
             if (is_file($dst)) continue;
             $dstDir = dirname($dst);
-            if (!is_dir($dstDir)) { @mkdir($dstDir, 0777, true); @chmod($dstDir, 0777); }
+            if (!is_dir($dstDir)) {
+                $oldU = umask(0);
+                $mk = @mkdir($dstDir, 0777, true);
+                umask($oldU);
+                if (!$mk && !is_dir($dstDir)) {
+                    $errOut = 'Live sync failed creating ' . dirname($rel);
+                    continue;
+                }
+                @chmod($dstDir, 0777);
+            }
             $raw = @file_get_contents($sf->getPathname());
             if ($raw !== false && @file_put_contents($dst, $raw) !== false) {
                 @chmod($dst, 0666);
                 $synced++;
+            } else {
+                $errOut = 'Live sync failed writing ' . $rel;
             }
         }
     }
@@ -237,7 +269,9 @@ function all_projects(array $selfProj, string $projFile, string $gitRoot, array 
         $ld = resolve_live_dir((string)($prItem['name'] ?? ''), (string)$prItem['base_dir'], $se);
         $prItem['live_dir'] = $ld;
         if ($ld !== '') {
-            sync_live_dir($ld, (string)$prItem['base_dir']);
+            $sErr = null;
+            sync_live_dir($ld, (string)$prItem['base_dir'], $sErr);
+            if ($sErr !== null) $prItem['sync_error'] = $sErr;
             $prItem['files'] = discover_git_dir_files((string)$prItem['base_dir']);
         }
     }
@@ -452,6 +486,8 @@ if (isset($_GET['action'])) {
             if ($tokExp === '' && ($treeRes['expiration'] ?? '') !== '') $tokExp = $treeRes['expiration'];
             $commits = ($cRes['code'] === 200) ? (!empty($cRes['last_page']) ? (int)$cRes['last_page'] : (is_array($cRes['data']) ? count($cRes['data']) : 0)) : 0;
             if (!empty($pr['no_local'])) { $results[] = ['idx' => $idx, 'name' => $pr['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => '', 'no_local' => true, 'total' => 0, 'commits' => $commits, 'changed' => 0, 'items' => []]; continue; }
+            if (!empty($pr['sync_error'])) { $results[] = ['idx' => $idx, 'name' => $pr['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $pr['launch_url'] ?? '', 'error' => $pr['sync_error'], 'total' => count($pr['files']), 'commits' => $commits, 'changed' => 0, 'items' => []]; continue; }
+            if (!empty($pr['sync_error'])) { $results[] = ['idx' => $idx, 'name' => $pr['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $pr['launch_url'] ?? '', 'error' => $pr['sync_error'], 'total' => count($pr['files']), 'commits' => $commits, 'changed' => 0, 'items' => []]; continue; }
             if ($treeRes['code'] !== 200 && $treeRes['code'] !== 409 && $treeRes['code'] !== 404) { $results[] = ['idx' => $idx, 'name' => $pr['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $pr['launch_url'] ?? '', 'error' => 'GitHub HTTP ' . $treeRes['code'], 'total' => count($pr['files']), 'commits' => 0, 'changed' => 0, 'items' => []]; continue; }
             $remoteMap = [];
             foreach (($treeRes['data']['tree'] ?? []) as $node) { if (($node['type'] ?? '') === 'blob') $remoteMap[$node['path']] = $node['sha']; }
