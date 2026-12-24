@@ -123,7 +123,7 @@ function resolve_live_dir(string $short, string $baseDir, array $savedEntry = []
 }
 
 function is_gitignored(string $rel, string $baseDir): bool {
-    $rel = ltrim(str_replace('\\', '/', $rel), '/');
+    $rel = ltrim(str_replace(chr(92), '/', $rel), '/');
     if ($rel === '.gitignore' || $rel === 'LICENSE') return true;
     $giFile = rtrim($baseDir, '/') . '/.gitignore';
     if (!is_file($giFile)) return false;
@@ -134,10 +134,10 @@ function is_gitignored(string $rel, string $baseDir): bool {
         if ($pat === '' || $pat[0] === '#') continue;
         $neg = ($pat[0] === '!');
         if ($neg) $pat = ltrim(substr($pat, 1));
-        $dirOnly = (substr($pat, -1) === '/');
         $pat = trim($pat, '/');
         if ($pat === '') continue;
-        $rx = '#^(?:.+/)?' . str_replace(['\*', '\?'], ['.*', '.'], preg_quote($pat, '#')) . ($dirOnly ? '/.+$' : '(?:/.*)?$') . '#';
+        if ($rel === $pat || strpos($rel, $pat . '/') === 0) { $ignored = !$neg; continue; }
+        $rx = '#^(?:.+/)?' . str_replace([chr(92) . '*', chr(92) . '?'], ['.*', '.'], preg_quote($pat, '#')) . '(?:/.*)?$#';
         if (preg_match($rx, $rel)) $ignored = !$neg;
     }
     return $ignored;
