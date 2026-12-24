@@ -2,7 +2,7 @@
 
 ## v1.0.3 — 2026-12-23
 ### Added
-- **Automatic Live Runtime Directory Sync (`Live Dir` / `live_dir`):** Automatically mirrors modified tracked files from live container runtime folders (mounted at `/host_docker`) into `_git/<RepoName>-git` overlays before every scan, file preview, and push—auto-detecting matching `/host_docker/<project>` directories or allowing per-repository overrides via the **Live Dir / Live Synced** button (saved locally in `.gitignore`d `projects.json`).
+- **Automatic Live Runtime Directory Sync (`live_dir`):** Silently mirrors modified tracked files from live container runtime folders (mounted at `/host_docker`) into `_git/<RepoName>-git` overlays before every scan, file preview, and push—auto-detecting matching `/host_docker/<project>` directories (or optional `"live_dir"` entries in `projects.json`).
 
 ## v1.0.2 — 2026-12-23
 
