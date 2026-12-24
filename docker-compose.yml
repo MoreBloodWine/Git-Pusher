@@ -15,6 +15,7 @@ services:
       - ./.gh_pat:/var/www/gh_pat
       - ./ttyd-proxy.conf:/etc/apache2/conf-enabled/ttyd-proxy.conf:ro
       - /volume1/docker/_git:/projects_git
+      - /volume1/docker:/host_docker
     command: sh -c "a2enmod proxy proxy_http proxy_wstunnel >/dev/null 2>&1 && exec apache2-foreground"
 
   git-pusher-term:
