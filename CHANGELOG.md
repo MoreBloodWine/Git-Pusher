@@ -1,6 +1,9 @@
 # Changelog
 
 ## v1.0.3 — 2026-12-23
+### Changed
+- **Expanded Header Layout Width (`1180px`):** Increased `.wrap` minimum width from `1100px` to `1180px` so multi-digit release badges (`v20.0.0`) and `Update Available: v20.0.0` pills fit on a single header line without wrapping.
+
 ### Added
 - **Automatic Live Runtime Directory Sync (`live_dir`):** Silently mirrors modified tracked files from live container runtime folders (mounted at `/host_docker`) into `_git/<RepoName>-git` overlays before every scan, file preview, and push—auto-detecting matching `/host_docker/<project>` directories (or optional `"live_dir"` entries in `projects.json`).
 
