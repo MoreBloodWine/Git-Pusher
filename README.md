@@ -42,6 +42,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 - **Optional UI Repository Linker (`ENABLE_REPO_LINKER`):** Disabled by default (`false`) to keep the interface clean; set `ENABLE_REPO_LINKER: "true"` in `docker-compose.yml` to enable the **+ Link GitHub Repo** button for standalone directories outside `_git` or custom Launch URLs.
 - **Integrated Interactive Host Terminal (`git-pusher-term`):** Collapsible full-width PTY bash shell card (`tsl0922/ttyd`, proxied same-origin via `/term/`) directly beneath the Self-Sync bar for running shell commands, multi-line heredocs, and Docker operations without external SSH. Includes **Pop Out** (`Click` for a standalone window, `Shift+Click` for a full tabbed window) and **Dock Back** (with auto-dock on window close) that carries active viewport output, locks keyboard focus in both directions, and recovers dock-back across refreshed or reopened dashboard tabs via BroadcastChannel and localStorage.
 - **Live File & Commit Counters:** Displays tracked file counts and total GitHub commit counts per repository (with comma thousands separators for `1,000+`) both in the main table and the Self-Sync bar.
+- **Automatic Live Runtime Directory Sync (`Live Dir` / `live_dir`):** Automatically mirrors modified tracked files from a live container runtime folder (mounted via `/volume1/docker:/host_docker`) into its `_git/<RepoName>-git` overlay before every scan, preview, and push—auto-detecting matching `/host_docker/<project>` folders or letting you bind/override any path per repository via the **Live Dir / Live Synced** button (stored locally in `projects.json` and excluded from pushes) so live server edits are never missed.
 - **Exact Git Blob SHA-1 Diffing:** Computes standard Git blob SHA-1 hashes (`blob <size>\0<content>`) against remote repository trees so only genuinely modified or new files are queued.
 - **GitHub-Style Read-Only File Preview Modal:** Click any file inside the **File Manifest** modal to inspect it in a full GitHub-styled dark reader before pushing:
   - **Rendered GitHub Flavored Markdown (`.md`):** Renders headings, pipe tables, fenced code blocks, relative `screenshots/*` images, and GitHub alert callouts (`[!CAUTION]`, `[!WARNING]`, `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`).
@@ -60,7 +61,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 ## Repository Structure
 - `docker-compose.yml` — Service definition (`php:8.2-apache`, port `8095:80`, `restart: unless-stopped`, `_git` mount, `ENABLE_REPO_LINKER` toggle).
 - `index.php` — Complete single-file PHP backend and web UI.
-- `CHANGELOG.md` — Version history and release notes (`v1.0.0` – `v1.0.2`).
+- `CHANGELOG.md` — Version history and release notes (`v1.0.0` – `v1.0.3`).
 - `ttyd-proxy.conf` — Apache reverse-proxy and WebSocket config for `/term/`.
 - `LICENSE` — MIT License.
 - `projects.example.json` — Optional template manifest for custom fork overlays or custom Launch URLs.
@@ -73,7 +74,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
    gh repo clone MoreBloodWine/Git-Pusher /volume1/docker/_git/Git-Pusher-git
    cd /volume1/docker/_git/Git-Pusher-git
    ```
-2. Make your central `_git` directory writable by the container (`chmod 777 /your/path/_git`) and mount it in `docker-compose.yml` (`/your/path/_git:/projects_git`) so the dashboard can auto-discover existing project folders and provision new `<RepoName>-git/screenshots` folders via **Create Folder**.
+2. Make your central `_git` directory writable by the container (`chmod 777 /your/path/_git`) and mount it in `docker-compose.yml` (`/your/path/_git:/projects_git` and `/your/path:/host_docker`) so the dashboard can auto-discover existing project folders and provision new `<RepoName>-git/screenshots` folders via **Create Folder**.
    - Any folder inside `_git` containing a `.git/config` remote URL or matching a GitHub repository name (case-insensitive substring) is linked automatically.
     - Folders starting with a dot (`.`) or underscore (`_`) (such as `_template-blueprint`) are automatically ignored and hidden from the dashboard.
    - Any project outside `_git` will not be auto-discovered unless explicitly mapped in `projects.json` or linked via the optional UI linker (`ENABLE_REPO_LINKER: "true"`).
