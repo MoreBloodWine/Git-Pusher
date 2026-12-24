@@ -502,7 +502,7 @@ if (isset($_GET['action'])) {
   :root { --bg:#0b0f17; --card:#111827; --border:#1f2937; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --green:#22c55e; --amber:#f59e0b; --red:#ef4444; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,sans-serif; padding:24px; }
-  .wrap { width:fit-content; min-width:1100px; max-width:1760px; margin:0 auto; }
+  .wrap { width:fit-content; min-width:1180px; max-width:1760px; margin:0 auto; }
   .header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:14px; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px 20px; margin-bottom:20px; }
   .title h1 { margin:0; font-size:1.25rem; color:#f8fafc; }
   .title small { color:var(--muted); font-size:0.82rem; }
