@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-define('APP_VERSION', '1.0.2');
+define('APP_VERSION', '1.0.3');
 $sysTz = trim(@file_get_contents('/etc/timezone') ?: 'America/New_York');
 @date_default_timezone_set($sysTz);
 
@@ -104,6 +104,50 @@ function discover_git_dir_files(string $dir): array {
     return $out;
 }
 
+function resolve_live_dir(string $short, string $baseDir, array $savedEntry = [], string $hostDocker = '/host_docker'): string {
+    $cfg = trim((string)($savedEntry['live_dir'] ?? ''));
+    if ($cfg !== '' && is_dir($cfg)) return rtrim($cfg, '/');
+    if (!is_dir($hostDocker) || $baseDir === '' || !is_dir($baseDir)) return '';
+    $cands = [strtolower($short)];
+    if (strpos($short, '-') !== false) $cands[] = strtolower(explode('-', $short)[0]);
+    foreach (array_unique($cands) as $c) {
+        if ($c === '' || $c === '_git') continue;
+        $candDir = $hostDocker . '/' . $c;
+        if (!is_dir($candDir) || realpath($candDir) === realpath($baseDir)) continue;
+        foreach ((@scandir($baseDir) ?: []) as $item) {
+            if ($item[0] === '.' || $item === 'README.md' || $item === 'CHANGELOG.md' || $item === 'LICENSE' || $item === 'screenshots') continue;
+            if (file_exists($candDir . '/' . $item)) return $candDir;
+        }
+    }
+    return '';
+}
+
+function sync_live_dir(string $liveDir, string $baseDir): int {
+    if ($liveDir === '' || $baseDir === '' || !is_dir($liveDir) || !is_dir($baseDir)) return 0;
+    if (realpath($liveDir) === realpath($baseDir)) return 0;
+    $synced = 0;
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($baseDir, FilesystemIterator::SKIP_DOTS));
+    foreach ($it as $f) {
+        if (!$f->isFile()) continue;
+        $rel = ltrim(str_replace($baseDir, '', $f->getPathname()), '/');
+        if (strpos($rel, '.git/') === 0 || $rel === '.git') continue;
+        if (blocked_filename($rel) !== null) continue;
+        $src = $liveDir . '/' . $rel;
+        if (!is_file($src)) continue;
+        $dst = $f->getPathname();
+        $sSha = git_blob_sha($src);
+        $dSha = git_blob_sha($dst);
+        if ($sSha !== null && $sSha !== $dSha) {
+            $raw = @file_get_contents($src);
+            if ($raw !== false && @file_put_contents($dst, $raw) !== false) {
+                @chmod($dst, 0666);
+                $synced++;
+            }
+        }
+    }
+    return $synced;
+}
+
 function detect_launch_port(string $dir): string {
     foreach (['docker-compose.override.yml', 'docker-compose.yml', 'compose.yml'] as $cf) {
         $fp = $dir . '/' . $cf;
@@ -160,6 +204,19 @@ function all_projects(array $selfProj, string $projFile, string $gitRoot, array 
         }
         $knownRepos[] = $full;
     }
+    $savedByRepo = [];
+    foreach ($saved as $se) { if (!empty($se['repo'])) $savedByRepo[strtolower($se['repo'])] = $se; }
+    foreach ($saved as &$prItem) {
+        if (!empty($prItem['no_local']) || empty($prItem['base_dir'])) continue;
+        $se = $savedByRepo[strtolower((string)($prItem['repo'] ?? ''))] ?? [];
+        $ld = resolve_live_dir((string)($prItem['name'] ?? ''), (string)$prItem['base_dir'], $se);
+        $prItem['live_dir'] = $ld;
+        if ($ld !== '') {
+            sync_live_dir($ld, (string)$prItem['base_dir']);
+            $prItem['files'] = discover_git_dir_files((string)$prItem['base_dir']);
+        }
+    }
+    unset($prItem);
     $selfProj['base_dir'] = __DIR__;
     $selfProj['files'] = discover_git_dir_files(__DIR__);
     return array_merge([$selfProj], $saved);
@@ -307,6 +364,30 @@ if (isset($_GET['action'])) {
         echo json_encode(['ok' => true]); exit;
     }
 
+    if ($act === 'set_live_dir') {
+        $in = json_decode((string)file_get_contents('php://input'), true);
+        $repo = trim((string)($in['repo'] ?? ''));
+        $liveDir = rtrim(trim((string)($in['live_dir'] ?? '')), '/');
+        if ($repo === '') { echo json_encode(['ok' => false, 'error' => 'Repository required']); exit; }
+        if ($liveDir !== '' && !is_dir($liveDir)) { echo json_encode(['ok' => false, 'error' => 'Directory not found inside container: ' . $liveDir]); exit; }
+        $saved = is_file($PROJ_FILE) ? (json_decode((string)file_get_contents($PROJ_FILE), true) ?: []) : [];
+        $found = false;
+        foreach ($saved as &$entry) {
+            if (strcasecmp((string)($entry['repo'] ?? ''), $repo) === 0) {
+                $entry['live_dir'] = $liveDir;
+                $found = true;
+                break;
+            }
+        }
+        unset($entry);
+        if (!$found) {
+            $saved[] = ['name' => explode('/', $repo)[1] ?? $repo, 'repo' => $repo, 'branch' => 'main', 'live_dir' => $liveDir];
+        }
+        file_put_contents($PROJ_FILE, json_encode($saved, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+        @chmod($PROJ_FILE, 0666);
+        echo json_encode(['ok' => true, 'live_dir' => $liveDir]); exit;
+    }
+
     if ($act === 'create_local') {
         $in = json_decode((string)file_get_contents('php://input'), true);
         $short = preg_replace('/[^A-Za-z0-9._-]/', '', trim((string)($in['name'] ?? '')));
@@ -380,7 +461,7 @@ if (isset($_GET['action'])) {
                 $items[] = ['local' => $loc, 'remote' => $rem, 'state' => $state];
             }
             $hasCaution = is_file(rtrim($pr['base_dir'] ?? '', '/') . '/README.md') && (bool)preg_match('/^>\s*\[!CAUTION\]/', (string)file_get_contents(rtrim($pr['base_dir'], '/') . '/README.md'));
-            $results[] = ['idx' => $idx, 'name' => $pr['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $pr['launch_url'] ?? '', 'launch_port' => $pr['launch_port'] ?? '', 'no_local' => false, 'has_caution' => $hasCaution, 'total' => count($pr['files']), 'commits' => $commits, 'changed' => $changed, 'items' => $items];
+            $results[] = ['idx' => $idx, 'name' => $pr['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $pr['launch_url'] ?? '', 'launch_port' => $pr['launch_port'] ?? '', 'live_dir' => $pr['live_dir'] ?? '', 'no_local' => false, 'has_caution' => $hasCaution, 'total' => count($pr['files']), 'commits' => $commits, 'changed' => $changed, 'items' => $items];
         }
         echo json_encode(['ok' => true, 'user' => $tokUser, 'expiration' => $tokExp, 'projects' => $results]); exit;
     }
@@ -720,6 +801,17 @@ async function scanProjects(manual = false) {
     if (d.missing_repo_scope) { const rb = document.getElementById('renewPatBtn'); rb.style.borderColor = '#ef4444'; rb.style.color = '#f87171'; showBanner('Warning: Your GitHub PAT is missing the "repo" scope — pushes will fail until you regenerate it with "repo" ticked.', false); } else if (manual) showBanner('Scan complete — checked ' + fmtNum(cachedProjects.length) + ' repositories against GitHub.', true);
   } catch (e) { showBanner('Scan error: ' + e.message, false); document.getElementById('tokMeta').textContent = 'Scan failed'; } finally { btn.disabled = false; btn.textContent = 'Refresh Scan'; }
 }
+async function promptLiveDir(idx) {
+  const p = cachedProjects.find(x => x.idx === idx);
+  if (!p) return;
+  const val = window.prompt('Enter live runtime directory inside container (e.g. /host_docker/' + p.name.toLowerCase() + ') to auto-sync tracked files before scan/push, or leave blank to clear:', p.live_dir || '');
+  if (val === null) return;
+  const r = await fetch('?action=set_live_dir', { method:'POST', body: JSON.stringify({ repo: p.repo, live_dir: val.trim() }) });
+  const d = await r.json();
+  if (!d.ok) { showBanner(d.error || 'Failed updating Live Dir', false); return; }
+  showBanner(d.live_dir ? ('Linked live runtime sync: ' + d.live_dir) : 'Cleared manual Live Dir override', true);
+  scanProjects(false);
+}
 function setLetter(l) { activeLetter = l; curPage = 1; renderProjectsTable(); }
 function setPage(pg) { curPage = Math.max(1, Math.min(totalPages, pg)); renderProjectsTable(); }
 function renderProjectsTable() {
@@ -772,9 +864,10 @@ function renderProjectsTable() {
       const resolvedUrl = p.launch_url || (p.launch_port ? `${window.location.protocol}//${window.location.hostname}:${p.launch_port}` : '');
       const launchBtn = resolvedUrl ? `<a class="btn" href="${resolvedUrl}" target="_blank" rel="noopener noreferrer">Launch</a>` : '';
       const cautionBtn = p.total > 0 ? `<button style="${p.has_caution ? 'border-color:#ef4444;color:#f87171;' : ''}" onclick="toggleCaution(${p.idx}, this)">${p.has_caution ? 'Remove Caution' : 'Add Caution'}</button>` : '';
+      const liveBtn = p.total > 0 ? `<button style="${p.live_dir ? 'border-color:#38bdf8;color:#38bdf8;' : ''}" title="${p.live_dir ? 'Auto-syncing tracked files from ' + p.live_dir : 'Link a live runtime directory to auto-sync tracked files'}" onclick="promptLiveDir(${p.idx})">${p.live_dir ? 'Live Synced' : 'Live Dir'}</button>` : '';
       const actBtns = p.no_local
         ? `<button class="primary" onclick="createLocalFolder('${p.name}')">Create Folder</button>`
-        : `${launchBtn}${cautionBtn}<button onclick="openPushModal(${p.idx}, false)">Inspect Files</button><button class="push-btn" ${p.changed === 0 || p.error ? 'disabled' : ''} onclick="openPushModal(${p.idx}, true)">Push (${fmtNum(p.changed)})</button>`;
+        : `${launchBtn}${liveBtn}${cautionBtn}<button onclick="openPushModal(${p.idx}, false)">Inspect Files</button><button class="push-btn" ${p.changed === 0 || p.error ? 'disabled' : ''} onclick="openPushModal(${p.idx}, true)">Push (${fmtNum(p.changed)})</button>`;
       tr.innerHTML = `<td><a href="https://github.com/${p.repo}" target="_blank" rel="noopener noreferrer" title="Open ${p.repo} on GitHub"><strong>${p.name}</strong></a></td><td style="color:#94a3b8;font-family:monospace;font-size:.82rem;">${p.repo} (${p.branch})</td><td>${fmtNum(p.total)}</td><td>${fmtNum(p.commits || 0)}</td><td>${badge}</td><td><div class="actions">${actBtns}</div></td>`;
       tb.appendChild(tr);
     });
