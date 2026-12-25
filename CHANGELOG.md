@@ -1,6 +1,11 @@
 # Changelog
 
 ## v1.0.4 — 2026-12-23
+### Added
+- **4-Pane File Manifest Modal:** Separated `Inspect Files` and `Push` manifests into 4 independent scrollable panes (`New Files`, `Modified Files`, `Deleted Files`, and `Matched Files`) with live item counts.
+- **Automatic Remote Orphan Pruning:** Detects files removed or moved out of `_git/<RepoName>-git` (`DELETED` state) and automatically prunes those stale paths from GitHub on push (`DELETE /repos/{owner}/{repo}/contents/{path}`).
+- **Batch File Recovery (`RESTORENOW`):** Added individual and `Select All` checkboxes in the `Deleted Files` pane paired with a header `Restore (X)` button gated behind typing `RESTORENOW` + `Enter` to restore deleted files directly from GitHub.
+
 ### Fixed
 - **New-File Mirroring Inside Tracked Live Subdirectories:** Enhanced `sync_live_dir()` so brand-new non-blocked files created inside tracked top-level subfolders (such as `web/player_addons/*` or new `.php` endpoints) on the live runtime directory are automatically mirrored into `_git/<RepoName>-git` before every scan, preview, and push.
 
