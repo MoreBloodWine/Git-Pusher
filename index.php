@@ -510,7 +510,7 @@ if (isset($_GET['action'])) {
             $items = []; $changed = 0; $localSet = [];
             foreach ($pr['files'] as $f) {
                 $loc = $f['local']; $rem = $f['remote']; $localSet[$rem] = true; $lSha = git_blob_sha($loc); $rSha = $remoteMap[$rem] ?? null;
-                if ($lSha === null) { $state = 'MISSING_LOCAL_LOCAL'; } elseif ($rSha === null) { $state = 'NEW'; $changed++; } elseif ($lSha !== $rSha) { $state = 'MODIFIED'; $changed++; } else { $state = 'MATCH'; }
+                if ($lSha === null) { continue; } elseif ($rSha === null) { $state = 'NEW'; $changed++; } elseif ($lSha !== $rSha) { $state = 'MODIFIED'; $changed++; } else { $state = 'MATCH'; }
                 $items[] = ['local' => $loc, 'remote' => $rem, 'state' => $state];
             }
             if (!empty($localSet)) {
@@ -539,7 +539,7 @@ if (isset($_GET['action'])) {
         $toPush = [];
         foreach ($p['files'] as $f) {
             $loc = $f['local']; $rem = $f['remote'];
-            if (!is_file($loc)) { echo json_encode(['ok' => false, 'error' => "Missing local file: {$loc}"]); exit; }
+            if (!is_file($loc)) { continue; }
             $lSha = git_blob_sha($loc); $rSha = $remoteMap[$rem] ?? null;
             if ($lSha === $rSha) continue;
             if ($blk = blocked_filename($rem)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Sensitive file ({$blk}) can never be pushed!"]); exit; }
