@@ -170,7 +170,14 @@ function sync_live_dir(string $liveDir, string $baseDir, ?string &$errOut = null
         if (strpos($rel, '.git/') === 0 || $rel === '.git') continue;
         if (blocked_filename($rel) !== null || is_gitignored($rel, $baseDir)) continue;
         $src = $liveDir . '/' . $rel;
-        if (!is_file($src)) continue;
+        if (!is_file($src)) {
+            if (@unlink($f->getPathname())) {
+                $synced++;
+                $pDir = dirname($f->getPathname());
+                while ($pDir !== $baseDir && is_dir($pDir) && count(scandir($pDir)) === 2) { @rmdir($pDir); $pDir = dirname($pDir); }
+            }
+            continue;
+        }
         $dst = $f->getPathname();
         $sSha = git_blob_sha($src);
         $dSha = git_blob_sha($dst);
@@ -288,8 +295,8 @@ function all_projects(array $selfProj, string $projFile, string $gitRoot, array 
             $sErr = null;
             sync_live_dir($ld, (string)$prItem['base_dir'], $sErr);
             if ($sErr !== null) $prItem['sync_error'] = $sErr;
-            $prItem['files'] = discover_git_dir_files((string)$prItem['base_dir']);
         }
+        $prItem['files'] = discover_git_dir_files((string)$prItem['base_dir']);
     }
     unset($prItem);
     $selfProj['base_dir'] = __DIR__;
@@ -320,6 +327,37 @@ if (isset($_GET['action'])) {
         if ($r['code'] !== 200) { echo json_encode(['ok' => false, 'error' => 'GitHub HTTP ' . $r['code']]); exit; }
         $list = array_map(fn($rp) => ['full_name' => $rp['full_name'], 'name' => $rp['name'], 'branch' => $rp['default_branch'] ?? 'main'], $r['data'] ?? []);
         echo json_encode(['ok' => true, 'repos' => $list]); exit;
+    }
+
+    if ($act === 'restore_file') {
+        if ($tok === '') { echo json_encode(['ok' => false, 'error' => 'No PAT configured']); exit; }
+        $in = json_decode((string)file_get_contents('php://input'), true);
+        $idx = (int)($in['idx'] ?? -1);
+        $repo = trim((string)($in['repo'] ?? ''));
+        $rem = ltrim(str_replace('\\', '/', (string)($in['file'] ?? '')), '/');
+        if ($rem === '' || strpos($rem, '..') !== false) { echo json_encode(['ok' => false, 'error' => 'Invalid file path']); exit; }
+        $SELF_PROJECT['base_dir'] = __DIR__;
+        $projs = all_projects($SELF_PROJECT, $PROJ_FILE, $GIT_ROOT);
+        $proj = null;
+        if ($repo !== '') {
+            foreach ($projs as $cand) { if (strcasecmp((string)($cand['repo'] ?? ''), $repo) === 0) { $proj = $cand; break; } }
+        }
+        if ($proj === null && isset($projs[$idx])) $proj = $projs[$idx];
+        if (!$proj || empty($proj['base_dir'])) { echo json_encode(['ok' => false, 'error' => 'Project directory not found']); exit; }
+        $branch = $proj['branch'] ?? 'main';
+        $res = gh_request("{$ghApi}/repos/{$proj['repo']}/contents/" . implode('/', array_map('rawurlencode', explode('/', $rem))) . '?ref=' . rawurlencode($branch), $tok);
+        if ($res['code'] !== 200 || empty($res['data']['content'])) { echo json_encode(['ok' => false, 'error' => "GitHub HTTP {$res['code']} fetching {$rem}"]); exit; }
+        $raw = base64_decode((string)$res['data']['content']);
+        $targets = [rtrim($proj['base_dir'], '/') . '/' . $rem];
+        if (!empty($proj['live_dir'])) $targets[] = rtrim($proj['live_dir'], '/') . '/' . $rem;
+        $gitAlt = rtrim($GIT_ROOT, '/') . '/' . ($proj['name'] ?? '') . '-git/' . $rem;
+        if (is_dir(dirname($gitAlt)) || is_dir(rtrim($GIT_ROOT, '/') . '/' . ($proj['name'] ?? '') . '-git')) $targets[] = $gitAlt;
+        foreach (array_unique($targets) as $dst) {
+            @mkdir(dirname($dst), 0775, true);
+            if (@file_put_contents($dst, $raw) === false) { echo json_encode(['ok' => false, 'error' => "Failed writing {$dst}"]); exit; }
+            @chmod($dst, 0666);
+        }
+        echo json_encode(['ok' => true, 'file' => $rem]); exit;
     }
 
     if ($act === 'preview_file') {
@@ -1336,20 +1374,171 @@ function openPushModal(idx, pushMode) {
   activeIdx = idx; const p = cachedProjects[idx];
   document.getElementById('modalTitle').textContent = p.name + ' — File Manifest (' + fmtNum(p.changed) + ' Changed / ' + fmtNum(p.total) + ' Total)';
   const list = document.getElementById('modalFiles'); list.innerHTML = '';
-  p.items.forEach(it => {
-    const row = document.createElement('div'); row.className = 'file-row';
-    let st = '<span class="badge b-green">MATCH</span>';
-    if (it.state === 'MODIFIED') st = '<span class="badge b-amber">MODIFIED</span>';
-    if (it.state === 'NEW') st = '<span class="badge b-blue">NEW</span>';
-    if (it.state === 'MISSING_LOCAL') st = '<span class="badge b-red">MISSING_LOCAL LOCAL</span>';
-    if (it.blocked) st = '<span class="badge b-red">BLOCKED (' + it.blocked + ')</span>';
-    row.innerHTML = `<span style="font-family:monospace;">${it.remote}</span><span>${st}</span>`;
-    if (it.state !== 'MISSING_LOCAL' && !it.blocked) {
-      row.classList.add('clickable-file');
-      row.title = 'Click to preview ' + it.remote;
-      row.onclick = () => openFilePreview(idx, it.remote);
+  const mBox = list.closest('.modal'); if (mBox) mBox.style.maxWidth = '1120px';
+  list.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-height:70vh;overflow:visible;background:transparent;border:none;padding:0;';
+  const groups = [
+    { key: 'NEW', label: 'New Files', color: '#38bdf8' },
+    { key: 'MODIFIED', label: 'Modified Files', color: '#fbbf24' },
+    { key: 'DELETED', label: 'Deleted Files', color: '#f87171' },
+    { key: 'MATCH', label: 'Matched Files', color: '#4ade80' }
+  ];
+  groups.forEach(g => {
+    const sub = g.key === 'DELETED'
+      ? p.items.filter(it => it.state === 'DELETED' || it.state === 'MISSING_LOCAL')
+      : p.items.filter(it => (it.state || 'MATCH') === g.key);
+    const pane = document.createElement('div');
+    pane.style.cssText = 'display:flex;flex-direction:column;background:#0b0e14;border:1px solid #262b38;border-radius:8px;overflow:hidden;height:250px;';
+    const hdr = document.createElement('div');
+    hdr.style.cssText = `display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:${g.color};padding:6px 10px;background:#111622;border-bottom:1px solid #262b38;flex-shrink:0;min-height:33px;`;
+    const delSel = new Set();
+    let selAllChk = null, restBtn = null;
+    const syncDelHdr = () => {
+      if (!restBtn) return;
+      const cnt = delSel.size;
+      restBtn.disabled = cnt === 0;
+      restBtn.textContent = `Restore (${fmtNum(cnt)})`;
+      restBtn.style.opacity = cnt === 0 ? '0.45' : '1';
+      restBtn.style.cursor = cnt === 0 ? 'not-allowed' : 'pointer';
+      if (selAllChk) {
+        const restorable = sub.filter(x => x.state === 'DELETED');
+        selAllChk.checked = restorable.length > 0 && cnt === restorable.length;
+      }
+    };
+    if (g.key === 'DELETED') {
+      const leftGrp = document.createElement('div');
+      leftGrp.style.cssText = 'display:flex;align-items:center;gap:8px;';
+      if (sub.some(x => x.state === 'DELETED')) {
+        selAllChk = document.createElement('input');
+        selAllChk.type = 'checkbox';
+        selAllChk.title = 'Select all deleted files';
+        selAllChk.style.cssText = 'width:14px;height:14px;margin:0;cursor:pointer;accent-color:#38bdf8;';
+        selAllChk.onchange = () => {
+          body.querySelectorAll('input[data-del-file]').forEach(cb => {
+            cb.checked = selAllChk.checked;
+            if (selAllChk.checked) delSel.add(cb.dataset.delFile);
+            else delSel.delete(cb.dataset.delFile);
+          });
+          syncDelHdr();
+        };
+        leftGrp.appendChild(selAllChk);
+      }
+      const lbl = document.createElement('span');
+      lbl.textContent = `${g.label} (${fmtNum(sub.length)})`;
+      leftGrp.appendChild(lbl);
+      hdr.appendChild(leftGrp);
+      pane.appendChild(hdr);
+      if (sub.some(x => x.state === 'DELETED')) {
+        restBtn = document.createElement('button');
+        restBtn.type = 'button';
+        restBtn.disabled = true;
+        restBtn.textContent = 'Restore (0)';
+        restBtn.style.cssText = 'padding:2px 9px;font-size:.7rem;font-weight:700;text-transform:none;letter-spacing:0;border-radius:4px;border:1px solid #38bdf8;background:rgba(56,189,248,.16);color:#38bdf8;opacity:0.45;cursor:not-allowed;';
+        const confirmBar = document.createElement('div');
+        confirmBar.style.cssText = 'display:none;align-items:center;gap:6px;padding:6px 10px;background:#161c2c;border-bottom:1px solid #262b38;flex-shrink:0;';
+        const cInp = document.createElement('input');
+        cInp.type = 'text';
+        cInp.placeholder = 'Type RESTORENOW';
+        cInp.style.cssText = 'flex:1;padding:3px 7px;font-size:.72rem;background:#0b0e14;color:#e2e8f0;border:1px solid #f59e0b;border-radius:4px;';
+        const goBtn = document.createElement('button');
+        goBtn.type = 'button';
+        goBtn.disabled = true;
+        goBtn.textContent = 'Confirm';
+        goBtn.style.cssText = 'padding:3px 9px;font-size:.7rem;font-weight:700;border-radius:4px;border:1px solid #38bdf8;background:#0284c7;color:#fff;opacity:0.45;cursor:not-allowed;';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.style.cssText = 'padding:3px 8px;font-size:.7rem;border-radius:4px;border:1px solid #334155;background:#1e293b;color:#94a3b8;cursor:pointer;';
+        cInp.oninput = () => {
+          const ok = cInp.value.trim() === 'RESTORENOW';
+          goBtn.disabled = !ok;
+          goBtn.style.opacity = ok ? '1' : '0.45';
+          goBtn.style.cursor = ok ? 'pointer' : 'not-allowed';
+        };
+        cInp.onkeydown = (e) => {
+          if (e.key === 'Enter' && !goBtn.disabled) { e.preventDefault(); goBtn.click(); }
+          else if (e.key === 'Escape') { e.preventDefault(); cancelBtn.click(); }
+        };
+        cancelBtn.onclick = () => { cInp.value = ''; goBtn.disabled = true; goBtn.style.opacity = '0.45'; confirmBar.style.display = 'none'; };
+        restBtn.onclick = () => { if (!delSel.size) return; cInp.value = ''; goBtn.disabled = true; goBtn.style.opacity = '0.45'; confirmBar.style.display = 'flex'; cInp.focus(); };
+        goBtn.onclick = async () => {
+          const files = Array.from(delSel);
+          if (!files.length || cInp.value.trim() !== 'RESTORENOW') return;
+          goBtn.disabled = true; cInp.disabled = true; cancelBtn.disabled = true; restBtn.disabled = true;
+          if (selAllChk) selAllChk.disabled = true;
+          try {
+            for (let k = 0; k < files.length; k++) {
+              goBtn.textContent = `${k + 1}/${files.length}...`;
+              const resp = await fetch('?action=restore_file', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ idx, repo: p.repo, file: files[k] }) });
+              const txt = await resp.text();
+              let r; try { r = JSON.parse(txt); } catch (e) { throw new Error('Server error: ' + txt.slice(0, 180)); }
+              if (!r.ok) throw new Error((r.error || 'Restore failed') + ' (' + files[k] + ')');
+            }
+            const pm = document.getElementById('pushModal'); if (pm) { pm.classList.remove('open'); pm.style.display = ''; }
+            await scanProjects(true);
+          } catch (err) {
+            alert(err.message || 'Restore failed');
+            goBtn.disabled = false; cInp.disabled = false; cancelBtn.disabled = false; restBtn.disabled = false;
+            if (selAllChk) selAllChk.disabled = false;
+            goBtn.textContent = 'Confirm';
+          }
+        };
+        confirmBar.appendChild(cInp);
+        confirmBar.appendChild(goBtn);
+        confirmBar.appendChild(cancelBtn);
+        hdr.appendChild(restBtn);
+        pane.appendChild(hdr);
+        pane.appendChild(confirmBar);
+      }
+    } else {
+      hdr.textContent = `${g.label} (${fmtNum(sub.length)})`;
+      pane.appendChild(hdr);
     }
-    list.appendChild(row);
+    const body = document.createElement('div');
+    body.style.cssText = 'flex:1;overflow:auto;padding:4px 10px;';
+    if (!sub.length) {
+      const emp = document.createElement('div');
+      emp.style.cssText = 'color:#64748b;font-size:.76rem;padding:18px 4px;text-align:center;';
+      emp.textContent = 'None';
+      body.appendChild(emp);
+    } else {
+      sub.forEach(it => {
+        const row = document.createElement('div'); row.className = 'file-row';
+        let st = '<span class="badge b-green">MATCH</span>';
+        if (it.state === 'MODIFIED') st = '<span class="badge b-amber">MODIFIED</span>';
+        if (it.state === 'NEW') st = '<span class="badge b-blue">NEW</span>';
+        if (it.state === 'DELETED') st = '<span class="badge b-red">DELETED</span>';
+        if (it.state === 'MISSING_LOCAL') st = '<span class="badge b-red">MISSING_LOCAL</span>';
+        if (it.blocked) st = '<span class="badge b-red">BLOCKED (' + it.blocked + ')</span>';
+        const leftBox = document.createElement('span');
+        leftBox.style.cssText = 'display:inline-flex;align-items:center;gap:8px;min-width:0;';
+        if (it.state === 'DELETED') {
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.dataset.delFile = it.remote;
+          cb.style.cssText = 'width:14px;height:14px;margin:0;cursor:pointer;accent-color:#38bdf8;flex-shrink:0;';
+          cb.onchange = () => {
+            if (cb.checked) delSel.add(it.remote);
+            else delSel.delete(it.remote);
+            syncDelHdr();
+          };
+          leftBox.appendChild(cb);
+        }
+        const nameSpan = document.createElement('span');
+        nameSpan.style.fontFamily = 'monospace';
+        nameSpan.textContent = it.remote;
+        leftBox.appendChild(nameSpan);
+        row.appendChild(leftBox);
+        row.insertAdjacentHTML('beforeend', `<span>${st}</span>`);
+        if (it.state !== 'MISSING_LOCAL' && it.state !== 'DELETED' && !it.blocked) {
+          row.classList.add('clickable-file');
+          row.title = 'Click to preview ' + it.remote;
+          row.onclick = () => openFilePreview(idx, it.remote);
+        }
+        body.appendChild(row);
+      });
+    }
+    pane.appendChild(body);
+    list.appendChild(pane);
   });
   document.getElementById('pushControls').style.display = pushMode ? 'block' : 'none';
   document.getElementById('commitMsg').value = 'Update ' + p.name + ' files via GitHub Project Pusher';
