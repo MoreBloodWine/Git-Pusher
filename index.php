@@ -507,11 +507,16 @@ if (isset($_GET['action'])) {
             if ($treeRes['code'] !== 200 && $treeRes['code'] !== 409 && $treeRes['code'] !== 404) { $results[] = ['idx' => $idx, 'name' => $pr['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $pr['launch_url'] ?? '', 'error' => 'GitHub HTTP ' . $treeRes['code'], 'total' => count($pr['files']), 'commits' => 0, 'changed' => 0, 'items' => []]; continue; }
             $remoteMap = [];
             foreach (($treeRes['data']['tree'] ?? []) as $node) { if (($node['type'] ?? '') === 'blob') $remoteMap[$node['path']] = $node['sha']; }
-            $items = []; $changed = 0;
+            $items = []; $changed = 0; $localSet = [];
             foreach ($pr['files'] as $f) {
-                $loc = $f['local']; $rem = $f['remote']; $lSha = git_blob_sha($loc); $rSha = $remoteMap[$rem] ?? null;
+                $loc = $f['local']; $rem = $f['remote']; $localSet[$rem] = true; $lSha = git_blob_sha($loc); $rSha = $remoteMap[$rem] ?? null;
                 if ($lSha === null) { $state = 'MISSING_LOCAL_LOCAL'; } elseif ($rSha === null) { $state = 'NEW'; $changed++; } elseif ($lSha !== $rSha) { $state = 'MODIFIED'; $changed++; } else { $state = 'MATCH'; }
                 $items[] = ['local' => $loc, 'remote' => $rem, 'state' => $state];
+            }
+            if (!empty($localSet)) {
+                foreach ($remoteMap as $rPath => $rSha) {
+                    if (!isset($localSet[$rPath])) { $items[] = ['local' => '', 'remote' => $rPath, 'state' => 'DELETED']; $changed++; }
+                }
             }
             $hasCaution = is_file(rtrim($pr['base_dir'] ?? '', '/') . '/README.md') && (bool)preg_match('/^>\s*\[!CAUTION\]/', (string)file_get_contents(rtrim($pr['base_dir'], '/') . '/README.md'));
             $results[] = ['idx' => $idx, 'name' => $pr['name'], 'repo' => $repo, 'branch' => $branch, 'launch_url' => $pr['launch_url'] ?? '', 'launch_port' => $pr['launch_port'] ?? '', 'live_dir' => $pr['live_dir'] ?? '', 'no_local' => false, 'has_caution' => $hasCaution, 'total' => count($pr['files']), 'commits' => $commits, 'changed' => $changed, 'items' => $items];
@@ -543,7 +548,15 @@ if (isset($_GET['action'])) {
             if ($synErr = syntax_check($loc, $rem)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Syntax error in {$rem}: {$synErr}"]); exit; }
             $toPush[] = ['local' => $loc, 'remote' => $rem, 'sha' => $rSha, 'raw' => $raw];
         }
-        if (empty($toPush)) { echo json_encode(['ok' => true, 'pushed' => 0, 'details' => ['All tracked files already match GitHub!']]); exit; }
+        $localSet = []; foreach ($p['files'] as $f) { $localSet[$f['remote']] = true; }
+
+        $toDel = [];
+        if (!empty($localSet)) {
+            foreach ($remoteMap as $rPath => $rSha) {
+                if (!isset($localSet[$rPath])) $toDel[] = ['remote' => $rPath, 'sha' => $rSha];
+            }
+        }
+        if (empty($toPush) && empty($toDel)) { echo json_encode(['ok' => true, 'pushed' => 0, 'details' => ['All tracked files already match GitHub!']]); exit; }
         $details = [];
         foreach ($toPush as $item) {
             $payload = ['message' => $msg . ' (' . $item['remote'] . ')', 'content' => base64_encode($item['raw']), 'branch' => $branch];
@@ -552,7 +565,12 @@ if (isset($_GET['action'])) {
             if ($put['code'] !== 200 && $put['code'] !== 201) { echo json_encode(['ok' => false, 'error' => "Failed pushing {$item['remote']}: HTTP {$put['code']}"]); exit; }
             $details[] = $item['remote'] . ' -> ' . substr((string)($put['data']['commit']['sha'] ?? ''), 0, 7);
         }
-        echo json_encode(['ok' => true, 'pushed' => count($toPush), 'details' => $details]); exit;
+        foreach ($toDel as $dItem) {
+            $del = gh_request("{$ghApi}/repos/{$repo}/contents/{$dItem['remote']}", $tok, 'DELETE', ['message' => 'Remove orphaned ' . $dItem['remote'], 'sha' => $dItem['sha'], 'branch' => $branch]);
+            if ($del['code'] !== 200) { echo json_encode(['ok' => false, 'error' => "Failed deleting {$dItem['remote']}: HTTP {$del['code']}"]); exit; }
+            $details[] = 'DELETED ' . $dItem['remote'] . ' -> ' . substr((string)($del['data']['commit']['sha'] ?? ''), 0, 7);
+        }
+        echo json_encode(['ok' => true, 'pushed' => count($toPush) + count($toDel), 'details' => $details]); exit;
     }
 
     if ($act === 'import_repo') {
