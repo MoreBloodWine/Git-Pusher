@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-define('APP_VERSION', '1.0.4');
+define('APP_VERSION', '1.0.5');
 $sysTz = trim(@file_get_contents('/etc/timezone') ?: 'America/New_York');
 @date_default_timezone_set($sysTz);
 
