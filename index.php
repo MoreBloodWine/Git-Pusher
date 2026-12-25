@@ -604,7 +604,7 @@ if (isset($_GET['action'])) {
   th { background:#0f172a; color:var(--muted); font-size:0.78rem; text-transform:uppercase; letter-spacing:.04em; }
   tr:last-child td { border-bottom:none; }
   .actions { display:flex; gap:8px; justify-content:flex-end; }
-  .banner { padding:11px 16px; border-radius:8px; margin-bottom:14px; font-size:0.86rem; display:none; }
+  .banner { padding:11px 16px; border-radius:8px; margin-bottom:14px; font-size:0.86rem; line-height:1.45; max-height:142px; overflow-y:auto; word-break:break-word; display:none; }
   .modal-bg { display:none; position:fixed; inset:0; background:rgba(0,0,0,.72); align-items:center; justify-content:center; padding:20px; z-index:50; }
   .modal { background:var(--card); border:1px solid #334155; border-radius:10px; max-width:640px; width:100%; padding:20px; }
   .file-list { max-height:260px; overflow-y:auto; background:#0b0f17; border:1px solid var(--border); border-radius:6px; padding:10px; margin-bottom:14px; font-family:monospace; font-size:0.8rem; }
