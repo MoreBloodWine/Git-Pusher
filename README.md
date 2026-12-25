@@ -15,8 +15,8 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 ### Authenticated Dashboard & Project Launchpad
 ![Authenticated Dashboard](screenshots/dashboard.png)
 
-### File Manifest & Exact Git Blob SHA-1 Diff Modal
-![File Manifest Modal](screenshots/manifest.png)
+### 4-Pane File Manifest & RESTORENOW Batch Recovery Modal
+![4-Pane File Manifest & Batch Recovery Modal](screenshots/manifest.png)
 
 ### GitHub-Style Read-Only File Preview Modal
 ![GitHub-Style Read-Only File Preview Modal](screenshots/file-preview.png)
