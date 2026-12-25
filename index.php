@@ -936,10 +936,7 @@ function bindTermPaste(f) {
       e.preventDefault();
       e.stopImmediatePropagation();
       win.term.focus();
-      for (let i = 0; i < txt.length; i += 512) {
-        win.term.paste(txt.slice(i, i + 512));
-        await new Promise(r => setTimeout(r, 12));
-      }
+      win.term.paste(txt.replace(/\r\n/g, "\n"));
     }, true);
   } catch (e) {}
 }
