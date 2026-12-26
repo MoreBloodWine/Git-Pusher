@@ -566,6 +566,8 @@ if (isset($_GET['action'])) {
     }
 
     if ($act === 'push') {
+        @set_time_limit(0);
+        @ini_set('memory_limit', '1024M');
         $in = json_decode((string)file_get_contents('php://input'), true);
         if (trim((string)($in['confirm'] ?? '')) !== 'PUSHNOW') { echo json_encode(['ok' => false, 'error' => 'Type PUSHNOW to confirm push.']); exit; }
         $idx = (int)($in['idx'] ?? -1);
@@ -573,7 +575,13 @@ if (isset($_GET['action'])) {
         $projects = all_projects($SELF_PROJECT, $PROJ_FILE, $GIT_ROOT);
         if (!isset($projects[$idx])) { echo json_encode(['ok' => false, 'error' => 'Project not found']); exit; }
         $p = $projects[$idx]; $repo = $p['repo']; $branch = $p['branch'] ?? 'main';
-        $treeRes = gh_request("{$ghApi}/repos/{$repo}/git/trees/{$branch}?recursive=1", $tok);
+        $refRes = gh_request("{$ghApi}/repos/{$repo}/git/ref/heads/" . rawurlencode($branch), $tok);
+        if ($refRes['code'] !== 200 || empty($refRes['data']['object']['sha'])) { echo json_encode(['ok' => false, 'error' => 'Failed to fetch branch ref: HTTP ' . $refRes['code']]); exit; }
+        $headSha = $refRes['data']['object']['sha'];
+        $commitRes = gh_request("{$ghApi}/repos/{$repo}/git/commits/{$headSha}", $tok);
+        if ($commitRes['code'] !== 200 || empty($commitRes['data']['tree']['sha'])) { echo json_encode(['ok' => false, 'error' => 'Failed to fetch base commit: HTTP ' . $commitRes['code']]); exit; }
+        $baseTreeSha = $commitRes['data']['tree']['sha'];
+        $treeRes = gh_request("{$ghApi}/repos/{$repo}/git/trees/{$baseTreeSha}?recursive=1", $tok);
         if ($treeRes['code'] !== 200) { echo json_encode(['ok' => false, 'error' => 'Failed to fetch repo tree: HTTP ' . $treeRes['code']]); exit; }
         $remoteMap = [];
         foreach (($treeRes['data']['tree'] ?? []) as $node) { if (($node['type'] ?? '') === 'blob') $remoteMap[$node['path']] = $node['sha']; }
@@ -587,10 +595,10 @@ if (isset($_GET['action'])) {
             $raw = (string)file_get_contents($loc);
             if ($hit = secret_scan($raw)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Secret token ({$hit}) detected in {$rem}!"]); exit; }
             if ($synErr = syntax_check($loc, $rem)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Syntax error in {$rem}: {$synErr}"]); exit; }
-            $toPush[] = ['local' => $loc, 'remote' => $rem, 'sha' => $rSha, 'raw' => $raw];
+            unset($raw);
+            $toPush[] = ['local' => $loc, 'remote' => $rem];
         }
         $localSet = []; foreach ($p['files'] as $f) { $localSet[$f['remote']] = true; }
-
         $toDel = [];
         if (!empty($localSet)) {
             foreach ($remoteMap as $rPath => $rSha) {
@@ -598,19 +606,33 @@ if (isset($_GET['action'])) {
             }
         }
         if (empty($toPush) && empty($toDel)) { echo json_encode(['ok' => true, 'pushed' => 0, 'details' => ['All tracked files already match GitHub!']]); exit; }
-        $details = [];
+        $treeEntries = []; $details = [];
         foreach ($toPush as $item) {
-            $payload = ['message' => $msg . ' (' . $item['remote'] . ')', 'content' => base64_encode($item['raw']), 'branch' => $branch];
-            if ($item['sha'] !== null) $payload['sha'] = $item['sha'];
-            $put = gh_request("{$ghApi}/repos/{$repo}/contents/{$item['remote']}", $tok, 'PUT', $payload);
-            if ($put['code'] !== 200 && $put['code'] !== 201) { echo json_encode(['ok' => false, 'error' => "Failed pushing {$item['remote']}: HTTP {$put['code']}"]); exit; }
-            $details[] = $item['remote'] . ' -> ' . substr((string)($put['data']['commit']['sha'] ?? ''), 0, 7);
+            $b64 = base64_encode((string)file_get_contents($item['local']));
+            $blob = null;
+            for ($try = 0; $try < 4; $try++) {
+                $blob = gh_request("{$ghApi}/repos/{$repo}/git/blobs", $tok, 'POST', ['content' => $b64, 'encoding' => 'base64']);
+                if ($blob['code'] === 201 && !empty($blob['data']['sha'])) break;
+                if ($blob['code'] === 403 || $blob['code'] === 429) { sleep(15 * ($try + 1)); continue; }
+                break;
+            }
+            unset($b64);
+            if (($blob['code'] ?? 0) !== 201 || empty($blob['data']['sha'])) { echo json_encode(['ok' => false, 'error' => "Failed creating blob for {$item['remote']}: HTTP " . ($blob['code'] ?? 0)]); exit; }
+            $treeEntries[] = ['path' => $item['remote'], 'mode' => '100644', 'type' => 'blob', 'sha' => $blob['data']['sha']];
+            $details[] = $item['remote'] . ' -> ' . substr((string)$blob['data']['sha'], 0, 7);
+            if (count($toPush) > 25) usleep(40000);
         }
         foreach ($toDel as $dItem) {
-            $del = gh_request("{$ghApi}/repos/{$repo}/contents/{$dItem['remote']}", $tok, 'DELETE', ['message' => 'Remove orphaned ' . $dItem['remote'], 'sha' => $dItem['sha'], 'branch' => $branch]);
-            if ($del['code'] !== 200) { echo json_encode(['ok' => false, 'error' => "Failed deleting {$dItem['remote']}: HTTP {$del['code']}"]); exit; }
-            $details[] = 'DELETED ' . $dItem['remote'] . ' -> ' . substr((string)($del['data']['commit']['sha'] ?? ''), 0, 7);
+            $treeEntries[] = ['path' => $dItem['remote'], 'mode' => '100644', 'type' => 'blob', 'sha' => null];
+            $details[] = 'DELETED ' . $dItem['remote'];
         }
+        $newTree = gh_request("{$ghApi}/repos/{$repo}/git/trees", $tok, 'POST', ['base_tree' => $baseTreeSha, 'tree' => $treeEntries]);
+        if ($newTree['code'] !== 201 || empty($newTree['data']['sha'])) { echo json_encode(['ok' => false, 'error' => "Failed creating Git tree: HTTP {$newTree['code']}"]); exit; }
+        $newCommit = gh_request("{$ghApi}/repos/{$repo}/git/commits", $tok, 'POST', ['message' => $msg, 'tree' => $newTree['data']['sha'], 'parents' => [$headSha]]);
+        if ($newCommit['code'] !== 201 || empty($newCommit['data']['sha'])) { echo json_encode(['ok' => false, 'error' => "Failed creating Git commit: HTTP {$newCommit['code']}"]); exit; }
+        $cSha = $newCommit['data']['sha'];
+        $updRef = gh_request("{$ghApi}/repos/{$repo}/git/refs/heads/" . rawurlencode($branch), $tok, 'PATCH', ['sha' => $cSha, 'force' => false]);
+        if ($updRef['code'] !== 200) { echo json_encode(['ok' => false, 'error' => "Failed updating branch ref: HTTP {$updRef['code']}"]); exit; }
         echo json_encode(['ok' => true, 'pushed' => count($toPush) + count($toDel), 'details' => $details]); exit;
     }
 
