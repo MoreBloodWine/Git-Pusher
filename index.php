@@ -169,6 +169,9 @@ function sync_live_dir(string $liveDir, string $baseDir, ?string &$errOut = null
         $rel = ltrim(str_replace($baseDir, '', $f->getPathname()), '/');
         if (strpos($rel, '.git/') === 0 || $rel === '.git') continue;
         if (blocked_filename($rel) !== null || is_gitignored($rel, $baseDir)) continue;
+        if (in_array($rel, ['README.md', 'CHANGELOG.md', 'LICENSE'], true)) continue;
+        $topDir = strpos($rel, '/') !== false ? explode('/', $rel)[0] : '';
+        if ($topDir !== '' && !is_dir($liveDir . '/' . $topDir)) continue;
         $src = $liveDir . '/' . $rel;
         if (!is_file($src)) {
             if (@unlink($f->getPathname())) {
