@@ -618,72 +618,89 @@ if (isset($_GET['action'])) {
         $totItems = count($toPush) + count($toDel);
         $doneItems = 0;
         @file_put_contents($progFile, json_encode(['done' => 0, 'total' => $totItems, 'pct' => 0, 'status' => 'Uploading blobs...']));
-        $treeEntries = []; $details = [];
-        foreach (array_chunk($toPush, 5) as $chunk) {
-            $pending = $chunk;
-            for ($attempt = 0; $attempt < 5 && !empty($pending); $attempt++) {
-                if ($attempt > 0) {
-                    @file_put_contents($progFile, json_encode(['done' => $doneItems, 'total' => $totItems, 'pct' => ($totItems > 0 ? (int)floor(($doneItems / $totItems) * 98) : 0), 'status' => 'Rate-limit pause...']));
-                    sleep(20 * $attempt);
-                }
-                $mh = curl_multi_init(); $chs = [];
-                foreach ($pending as $k => $item) {
-                    $b64 = base64_encode((string)file_get_contents($item['local']));
-                    $ch = curl_init("{$ghApi}/repos/{$repo}/git/blobs");
-                    curl_setopt_array($ch, [
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_POST => true,
-                        CURLOPT_POSTFIELDS => json_encode(['content' => $b64, 'encoding' => 'base64']),
-                        CURLOPT_HTTPHEADER => ["Authorization: Bearer {$tok}", "Accept: application/vnd.github+json", "User-Agent: Git-Pusher", "X-GitHub-Api-Version: 2022-11-28", "Content-Type: application/json"],
-                        CURLOPT_TIMEOUT => 60
-                    ]);
-                    unset($b64);
-                    curl_multi_add_handle($mh, $ch);
-                    $chs[$k] = $ch;
-                }
-                $running = null;
-                do { curl_multi_exec($mh, $running); curl_multi_select($mh, 0.2); } while ($running > 0);
-                $nextPending = [];
-                foreach ($chs as $k => $ch) {
-                    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                    $body = json_decode((string)curl_multi_getcontent($ch), true);
-                    curl_multi_remove_handle($mh, $ch);
-                    curl_close($ch);
-                    if ($code === 201 && !empty($body['sha'])) {
-                        $treeEntries[] = ['path' => $pending[$k]['remote'], 'mode' => '100644', 'type' => 'blob', 'sha' => $body['sha']];
-                        $details[] = $pending[$k]['remote'] . ' -> ' . substr((string)$body['sha'], 0, 7);
-                        $doneItems++;
-                    } elseif ($code === 403 || $code === 429 || $code >= 500) {
-                        $nextPending[] = $pending[$k];
-                    } else {
-                        curl_multi_close($mh);
-                        @unlink($progFile);
-                        echo json_encode(['ok' => false, 'error' => "Failed creating blob for {$pending[$k]['remote']}: HTTP {$code}"]); exit;
+        $details = [];
+        $pushChunks = !empty($toPush) ? array_chunk($toPush, 250) : [[]];
+        $numBatches = count($pushChunks);
+        foreach ($pushChunks as $bIdx => $batchFiles) {
+            $treeEntries = [];
+            foreach (array_chunk($batchFiles, 3) as $chunk) {
+                $pending = $chunk;
+                for ($attempt = 0; $attempt < 8 && !empty($pending); $attempt++) {
+                    $mh = curl_multi_init(); $chs = [];
+                    foreach ($pending as $k => $item) {
+                        $b64 = base64_encode((string)file_get_contents($item['local']));
+                        $ch = curl_init("{$ghApi}/repos/{$repo}/git/blobs");
+                        curl_setopt_array($ch, [
+                            CURLOPT_RETURNTRANSFER => true,
+                            CURLOPT_HEADER => true,
+                            CURLOPT_POST => true,
+                            CURLOPT_POSTFIELDS => json_encode(['content' => $b64, 'encoding' => 'base64']),
+                            CURLOPT_HTTPHEADER => ["Authorization: Bearer {$tok}", "Accept: application/vnd.github+json", "User-Agent: Git-Pusher", "X-GitHub-Api-Version: 2022-11-28", "Content-Type: application/json"],
+                            CURLOPT_TIMEOUT => 60
+                        ]);
+                        unset($b64);
+                        curl_multi_add_handle($mh, $ch);
+                        $chs[$k] = $ch;
+                    }
+                    $running = null;
+                    do { curl_multi_exec($mh, $running); curl_multi_select($mh, 0.2); } while ($running > 0);
+                    $nextPending = []; $waitSec = 0;
+                    foreach ($chs as $k => $ch) {
+                        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                        $hSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+                        $rawResp = (string)curl_multi_getcontent($ch);
+                        $hdrs = substr($rawResp, 0, $hSize);
+                        $body = json_decode(substr($rawResp, $hSize), true);
+                        curl_multi_remove_handle($mh, $ch);
+                        curl_close($ch);
+                        if ($code === 201 && !empty($body['sha'])) {
+                            $treeEntries[] = ['path' => $pending[$k]['remote'], 'mode' => '100644', 'type' => 'blob', 'sha' => $body['sha']];
+                            $details[] = $pending[$k]['remote'] . ' -> ' . substr((string)$body['sha'], 0, 7);
+                            $doneItems++;
+                        } elseif ($code === 403 || $code === 429 || $code >= 500) {
+                            $nextPending[] = $pending[$k];
+                            if (preg_match('/^Retry-After:\s*(\d+)/mi', $hdrs, $rm)) $waitSec = max($waitSec, (int)$rm[1] + 2);
+                            else $waitSec = max($waitSec, min(180, 65 * ($attempt + 1)));
+                        } else {
+                            curl_multi_close($mh);
+                            @unlink($progFile);
+                            echo json_encode(['ok' => false, 'error' => "Failed creating blob for {$pending[$k]['remote']}: HTTP {$code}"]); exit;
+                        }
+                    }
+                    curl_multi_close($mh);
+                    $pending = $nextPending;
+                    if (!empty($pending) && $waitSec > 0) {
+                        $pct = $totItems > 0 ? min(98, (int)floor(($doneItems / $totItems) * 98)) : 0;
+                        @file_put_contents($progFile, json_encode(['done' => $doneItems, 'total' => $totItems, 'pct' => $pct, 'status' => "Rate-limit pause ({$waitSec}s)..." ]));
+                        sleep($waitSec);
                     }
                 }
-                curl_multi_close($mh);
-                $pending = $nextPending;
+                if (!empty($pending)) {
+                    @unlink($progFile);
+                    echo json_encode(['ok' => false, 'error' => "Rate-limited creating blob for {$pending[0]['remote']} after retries"]); exit;
+                }
+                $pct = $totItems > 0 ? min(98, (int)floor(($doneItems / $totItems) * 98)) : 98;
+                @file_put_contents($progFile, json_encode(['done' => $doneItems, 'total' => $totItems, 'pct' => $pct, 'status' => 'Uploading...']));
+                if (count($toPush) > 20) usleep(450000);
             }
-            if (!empty($pending)) {
-                @unlink($progFile);
-                echo json_encode(['ok' => false, 'error' => "Rate-limited creating blob for {$pending[0]['remote']} after retries"]); exit;
+            if ($bIdx === $numBatches - 1) {
+                foreach ($toDel as $dItem) {
+                    $treeEntries[] = ['path' => $dItem['remote'], 'mode' => '100644', 'type' => 'blob', 'sha' => null];
+                    $details[] = 'DELETED ' . $dItem['remote'];
+                }
             }
-            $pct = $totItems > 0 ? min(98, (int)floor(($doneItems / $totItems) * 98)) : 98;
-            @file_put_contents($progFile, json_encode(['done' => $doneItems, 'total' => $totItems, 'pct' => $pct, 'status' => 'Uploading...']));
-            if (count($toPush) > 20) usleep(350000);
+            if (empty($treeEntries)) continue;
+            $bLabel = $numBatches > 1 ? "{$msg} (batch " . ($bIdx + 1) . "/{$numBatches})" : $msg;
+            @file_put_contents($progFile, json_encode(['done' => $doneItems, 'total' => $totItems, 'pct' => min(99, max(1, (int)floor(($doneItems / max(1, $totItems)) * 99))), 'status' => "Saving checkpoint " . ($bIdx + 1) . "/{$numBatches}..." ]));
+            $newTree = gh_request("{$ghApi}/repos/{$repo}/git/trees", $tok, 'POST', ['base_tree' => $baseTreeSha, 'tree' => $treeEntries]);
+            if ($newTree['code'] !== 201 || empty($newTree['data']['sha'])) { @unlink($progFile); echo json_encode(['ok' => false, 'error' => "Failed creating Git tree: HTTP {$newTree['code']}"]); exit; }
+            $newCommit = gh_request("{$ghApi}/repos/{$repo}/git/commits", $tok, 'POST', ['message' => $bLabel, 'tree' => $newTree['data']['sha'], 'parents' => [$headSha]]);
+            if ($newCommit['code'] !== 201 || empty($newCommit['data']['sha'])) { @unlink($progFile); echo json_encode(['ok' => false, 'error' => "Failed creating Git commit: HTTP {$newCommit['code']}"]); exit; }
+            $headSha = $newCommit['data']['sha'];
+            $baseTreeSha = $newTree['data']['sha'];
+            $updRef = gh_request("{$ghApi}/repos/{$repo}/git/refs/heads/" . rawurlencode($branch), $tok, 'PATCH', ['sha' => $headSha, 'force' => false]);
+            if ($updRef['code'] !== 200) { @unlink($progFile); echo json_encode(['ok' => false, 'error' => "Failed updating branch ref: HTTP {$updRef['code']}"]); exit; }
         }
-        foreach ($toDel as $dItem) {
-            $treeEntries[] = ['path' => $dItem['remote'], 'mode' => '100644', 'type' => 'blob', 'sha' => null];
-            $details[] = 'DELETED ' . $dItem['remote'];
-        }
-        @file_put_contents($progFile, json_encode(['done' => $totItems, 'total' => $totItems, 'pct' => 99, 'status' => 'Creating Commit...']));
-        $newTree = gh_request("{$ghApi}/repos/{$repo}/git/trees", $tok, 'POST', ['base_tree' => $baseTreeSha, 'tree' => $treeEntries]);
-        if ($newTree['code'] !== 201 || empty($newTree['data']['sha'])) { echo json_encode(['ok' => false, 'error' => "Failed creating Git tree: HTTP {$newTree['code']}"]); exit; }
-        $newCommit = gh_request("{$ghApi}/repos/{$repo}/git/commits", $tok, 'POST', ['message' => $msg, 'tree' => $newTree['data']['sha'], 'parents' => [$headSha]]);
-        if ($newCommit['code'] !== 201 || empty($newCommit['data']['sha'])) { echo json_encode(['ok' => false, 'error' => "Failed creating Git commit: HTTP {$newCommit['code']}"]); exit; }
-        $cSha = $newCommit['data']['sha'];
-        $updRef = gh_request("{$ghApi}/repos/{$repo}/git/refs/heads/" . rawurlencode($branch), $tok, 'PATCH', ['sha' => $cSha, 'force' => false]);
-        if ($updRef['code'] !== 200) { echo json_encode(['ok' => false, 'error' => "Failed updating branch ref: HTTP {$updRef['code']}"]); exit; }
         @unlink($progFile);
         echo json_encode(['ok' => true, 'pushed' => count($toPush) + count($toDel), 'details' => $details]); exit;
     }
