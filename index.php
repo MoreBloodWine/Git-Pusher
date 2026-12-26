@@ -693,7 +693,7 @@ if (isset($_GET['action'])) {
             $bLabel = $numBatches > 1 ? "{$msg} (batch " . ($bIdx + 1) . "/{$numBatches})" : $msg;
             @file_put_contents($progFile, json_encode(['done' => $doneItems, 'total' => $totItems, 'pct' => min(99, max(1, (int)floor(($doneItems / max(1, $totItems)) * 99))), 'status' => "Saving checkpoint " . ($bIdx + 1) . "/{$numBatches}..." ]));
             $newTree = gh_request("{$ghApi}/repos/{$repo}/git/trees", $tok, 'POST', ['base_tree' => $baseTreeSha, 'tree' => $treeEntries]);
-            if ($newTree['code'] !== 201 || empty($newTree['data']['sha'])) { @unlink($progFile); echo json_encode(['ok' => false, 'error' => "Failed creating Git tree: HTTP {$newTree['code']}"]); exit; }
+            if ($newTree['code'] !== 201 || empty($newTree['data']['sha'])) { @unlink($progFile); echo json_encode(['ok' => false, 'error' => "Failed creating Git tree: HTTP {$newTree['code']} - " . ($newTree['data']['message'] ?? '') . ""]); exit; }
             $newCommit = gh_request("{$ghApi}/repos/{$repo}/git/commits", $tok, 'POST', ['message' => $bLabel, 'tree' => $newTree['data']['sha'], 'parents' => [$headSha]]);
             if ($newCommit['code'] !== 201 || empty($newCommit['data']['sha'])) { @unlink($progFile); echo json_encode(['ok' => false, 'error' => "Failed creating Git commit: HTTP {$newCommit['code']}"]); exit; }
             $headSha = $newCommit['data']['sha'];
