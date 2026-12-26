@@ -599,6 +599,7 @@ if (isset($_GET['action'])) {
             if (!is_file($loc)) { continue; }
             $lSha = git_blob_sha($loc); $rSha = $remoteMap[$rem] ?? null;
             if ($lSha === $rSha) continue;
+            if (preg_match('#(^|/)\.git(/|$)#', $rem) || strpos($rem, '..') !== false) continue;
             if ($blk = blocked_filename($rem)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Sensitive file ({$blk}) can never be pushed!"]); exit; }
             $raw = (string)file_get_contents($loc);
             if ($hit = secret_scan($raw)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Secret token ({$hit}) detected in {$rem}!"]); exit; }
