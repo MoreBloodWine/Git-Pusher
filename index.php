@@ -607,20 +607,38 @@ if (isset($_GET['action'])) {
         }
         if (empty($toPush) && empty($toDel)) { echo json_encode(['ok' => true, 'pushed' => 0, 'details' => ['All tracked files already match GitHub!']]); exit; }
         $treeEntries = []; $details = [];
-        foreach ($toPush as $item) {
-            $b64 = base64_encode((string)file_get_contents($item['local']));
-            $blob = null;
-            for ($try = 0; $try < 4; $try++) {
-                $blob = gh_request("{$ghApi}/repos/{$repo}/git/blobs", $tok, 'POST', ['content' => $b64, 'encoding' => 'base64']);
-                if ($blob['code'] === 201 && !empty($blob['data']['sha'])) break;
-                if ($blob['code'] === 403 || $blob['code'] === 429) { sleep(15 * ($try + 1)); continue; }
-                break;
+        foreach (array_chunk($toPush, 20) as $chunk) {
+            $mh = curl_multi_init(); $chs = [];
+            foreach ($chunk as $k => $item) {
+                $b64 = base64_encode((string)file_get_contents($item['local']));
+                $ch = curl_init("{$ghApi}/repos/{$repo}/git/blobs");
+                curl_setopt_array($ch, [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_POST => true,
+                    CURLOPT_POSTFIELDS => json_encode(['content' => $b64, 'encoding' => 'base64']),
+                    CURLOPT_HTTPHEADER => ["Authorization: Bearer {$tok}", "Accept: application/vnd.github+json", "User-Agent: Git-Pusher", "X-GitHub-Api-Version: 2022-11-28", "Content-Type: application/json"],
+                    CURLOPT_TIMEOUT => 60
+                ]);
+                unset($b64);
+                curl_multi_add_handle($mh, $ch);
+                $chs[$k] = $ch;
             }
-            unset($b64);
-            if (($blob['code'] ?? 0) !== 201 || empty($blob['data']['sha'])) { echo json_encode(['ok' => false, 'error' => "Failed creating blob for {$item['remote']}: HTTP " . ($blob['code'] ?? 0)]); exit; }
-            $treeEntries[] = ['path' => $item['remote'], 'mode' => '100644', 'type' => 'blob', 'sha' => $blob['data']['sha']];
-            $details[] = $item['remote'] . ' -> ' . substr((string)$blob['data']['sha'], 0, 7);
-            if (count($toPush) > 25) usleep(40000);
+            $running = null;
+            do { curl_multi_exec($mh, $running); curl_multi_select($mh, 0.2); } while ($running > 0);
+            foreach ($chs as $k => $ch) {
+                $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $body = json_decode((string)curl_multi_getcontent($ch), true);
+                curl_multi_remove_handle($mh, $ch);
+                curl_close($ch);
+                if ($code !== 201 || empty($body['sha'])) {
+                    curl_multi_close($mh);
+                    echo json_encode(['ok' => false, 'error' => "Failed creating blob for {$chunk[$k]['remote']}: HTTP {$code}"]); exit;
+                }
+                $treeEntries[] = ['path' => $chunk[$k]['remote'], 'mode' => '100644', 'type' => 'blob', 'sha' => $body['sha']];
+                $details[] = $chunk[$k]['remote'] . ' -> ' . substr((string)$body['sha'], 0, 7);
+            }
+            curl_multi_close($mh);
+            if (count($toPush) > 40) usleep(150000);
         }
         foreach ($toDel as $dItem) {
             $treeEntries[] = ['path' => $dItem['remote'], 'mode' => '100644', 'type' => 'blob', 'sha' => null];
