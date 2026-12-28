@@ -1389,11 +1389,17 @@ function renderGhMarkdown(md, projIdx) {
       continue;
     }
     if (/^\s*[-*]\s+/.test(line)) {
+      let depth = 0;
       html += '<ul>';
       while (i < src.length && /^\s*[-*]\s+/.test(src[i])) {
-        html += '<li>' + inlineMd(src[i].replace(/^\s*[-*]\s+/, ''), projIdx) + '</li>';
+        const m = src[i].match(/^(\s*)[-*]\s+(.*)$/);
+        const lvl = m[1].replace(/\t/g, '    ').length >= 2 ? 1 : 0;
+        if (lvl > depth) { html += '<ul>'; depth = 1; }
+        else if (lvl < depth) { html += '</ul>'; depth = 0; }
+        html += '<li>' + inlineMd(m[2], projIdx) + '</li>';
         i++;
       }
+      while (depth > 0) { html += '</ul>'; depth--; }
       html += '</ul>';
       continue;
     }
