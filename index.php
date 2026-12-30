@@ -256,16 +256,22 @@ function all_projects(array $selfProj, string $projFile, string $gitRoot, array 
     $saved = is_file($projFile) ? (json_decode((string)file_get_contents($projFile), true) ?: []) : [];
     $knownRepos = array_column($saved, 'repo');
     if (is_dir($gitRoot)) {
+        $owner = explode('/', (string)($selfProj['repo'] ?? 'MoreBloodWine/Git-Pusher'))[0] ?: 'MoreBloodWine';
         foreach ((@scandir($gitRoot) ?: []) as $entry) {
             if ($entry[0] === '.' || $entry[0] === '_') continue;
-            $sub = $gitRoot . '/' . $entry; $cfg = $sub . '/.git/config';
-            if (!is_dir($sub) || !is_file($cfg)) continue;
-            if (preg_match('#github\.com[:/]([^/\s]+/[^/\s\.]+)(?:\.git)?#', (string)file_get_contents($cfg), $m)) {
+            $sub = $gitRoot . '/' . $entry;
+            if (!is_dir($sub)) continue;
+            $cfg = $sub . '/.git/config';
+            $repo = '';
+            if (is_file($cfg) && preg_match('#github\.com[:/]([^/\s]+/[^/\s\.]+)(?:\.git)?#', (string)file_get_contents($cfg), $m)) {
                 $repo = $m[1];
-                if (!in_array($repo, $knownRepos, true) && strcasecmp($repo, $selfProj['repo']) !== 0) {
-                    $saved[] = ['name' => explode('/', $repo)[1] ?? $entry, 'repo' => $repo, 'branch' => 'main', 'launch_url' => '', 'launch_port' => detect_launch_port($sub), 'base_dir' => $sub, 'files' => discover_git_dir_files($sub)];
-                    $knownRepos[] = $repo;
-                }
+            } else {
+                $short = preg_replace('/-git$/i', '', $entry);
+                if ($short !== '') $repo = $owner . '/' . $short;
+            }
+            if ($repo !== '' && !in_array($repo, $knownRepos, true) && strcasecmp($repo, $selfProj['repo']) !== 0) {
+                $saved[] = ['name' => explode('/', $repo)[1] ?? $entry, 'repo' => $repo, 'branch' => 'main', 'launch_url' => '', 'launch_port' => detect_launch_port($sub), 'base_dir' => $sub, 'files' => discover_git_dir_files($sub)];
+                $knownRepos[] = $repo;
             }
         }
     }
@@ -424,10 +430,27 @@ if (isset($_GET['action'])) {
     if ($act === 'toggle_caution') {
         $in = json_decode((string)file_get_contents('php://input'), true);
         $idx = (int)($in['idx'] ?? -1);
+        $reqRepo = trim((string)($in['repo'] ?? ''));
+        $reqName = trim((string)($in['name'] ?? ''));
         $SELF_PROJECT['base_dir'] = __DIR__;
         $projs = all_projects($SELF_PROJECT, $PROJ_FILE, $GIT_ROOT);
-        if (!isset($projs[$idx]) || empty($projs[$idx]['base_dir'])) { echo json_encode(['ok' => false, 'error' => 'Project local directory not found']); exit; }
-        $readme = rtrim($projs[$idx]['base_dir'], '/') . '/README.md';
+        $baseDir = '';
+        if ($reqRepo !== '') {
+            foreach ($projs as $pr) { if (strcasecmp((string)($pr['repo'] ?? ''), $reqRepo) === 0 && !empty($pr['base_dir'])) { $baseDir = (string)$pr['base_dir']; break; } }
+        }
+        if ($baseDir === '' && isset($projs[$idx]) && !empty($projs[$idx]['base_dir']) && ($reqRepo === '' || strcasecmp((string)($projs[$idx]['repo'] ?? ''), $reqRepo) === 0)) {
+            $baseDir = (string)$projs[$idx]['base_dir'];
+        }
+        if ($baseDir === '' && is_dir($GIT_ROOT)) {
+            $short = $reqName !== '' ? $reqName : (strpos($reqRepo, '/') !== false ? explode('/', $reqRepo, 2)[1] : $reqRepo);
+            if ($short !== '') {
+                foreach ([$GIT_ROOT . '/' . $short . '-git', $GIT_ROOT . '/' . $short] as $cand) {
+                    if (is_dir($cand)) { $baseDir = $cand; break; }
+                }
+            }
+        }
+        if ($baseDir === '' || !is_dir($baseDir)) { echo json_encode(['ok' => false, 'error' => 'Project local directory not found']); exit; }
+        $readme = rtrim($baseDir, '/') . '/README.md';
         if (!is_file($readme)) { echo json_encode(['ok' => false, 'error' => 'No README.md found']); exit; }
         $txt = str_replace("\r\n", "\n", (string)file_get_contents($readme));
         if (preg_match('/^>\s*\[!CAUTION\]/', $txt)) {
@@ -589,9 +612,22 @@ if (isset($_GET['action'])) {
         $idx = (int)($in['idx'] ?? -1);
         $msg = trim((string)($in['message'] ?? 'chore: Sync updated files')) ?: 'chore: Sync updated files';
         $projects = all_projects($SELF_PROJECT, $PROJ_FILE, $GIT_ROOT);
-        if (!isset($projects[$idx])) { echo json_encode(['ok' => false, 'error' => 'Project not found']); exit; }
-        $p = $projects[$idx]; $repo = $p['repo']; $branch = $p['branch'] ?? 'main';
+        $reqRepo = trim((string)($in['repo'] ?? ''));
+        $p = null;
+        if ($reqRepo !== '') {
+            foreach ($projects as $cand) { if (strcasecmp((string)($cand['repo'] ?? ''), $reqRepo) === 0) { $p = $cand; break; } }
+        }
+        if ($p === null && isset($projects[$idx])) $p = $projects[$idx];
+        if ($p === null) { echo json_encode(['ok' => false, 'error' => 'Project not found']); exit; }
+        $repo = $p['repo']; $branch = $p['branch'] ?? 'main';
         $refRes = gh_request("{$ghApi}/repos/{$repo}/git/ref/heads/" . rawurlencode($branch), $tok);
+        if (($refRes['code'] === 404 || $refRes['code'] === 409) && !empty($p['base_dir'])) {
+            $initFile = is_file($p['base_dir'] . '/README.md') ? 'README.md' : '.gitignore';
+            $initBody = is_file($p['base_dir'] . '/' . $initFile) ? (string)file_get_contents($p['base_dir'] . '/' . $initFile) : "# {$p['name']}
+";
+            gh_request("{$ghApi}/repos/{$repo}/contents/" . rawurlencode($initFile), $tok, 'PUT', ['message' => 'chore: Initialize repository', 'content' => base64_encode($initBody), 'branch' => $branch]);
+            $refRes = gh_request("{$ghApi}/repos/{$repo}/git/ref/heads/" . rawurlencode($branch), $tok);
+        }
         if ($refRes['code'] !== 200 || empty($refRes['data']['object']['sha'])) { echo json_encode(['ok' => false, 'error' => 'Failed to fetch branch ref: HTTP ' . $refRes['code']]); exit; }
         $headSha = $refRes['data']['object']['sha'];
         $commitRes = gh_request("{$ghApi}/repos/{$repo}/git/commits/{$headSha}", $tok);
@@ -1301,9 +1337,11 @@ function reloadTermFrame() {
   }
 }
 async function toggleCaution(idx, btn) {
+  const prevTxt = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Updating...'; }
   try {
-    const r = await fetch('?action=toggle_caution', { method:'POST', body: JSON.stringify({ idx }) });
+    const pObj = cachedProjects[idx] || {};
+    const r = await fetch('?action=toggle_caution', { method:'POST', body: JSON.stringify({ idx, repo: pObj.repo || '', name: pObj.name || '' }) });
     const d = await r.json();
     if (!d.ok) { showBanner(d.error, false); return; }
     if (cachedProjects[idx]) {
@@ -1318,7 +1356,7 @@ async function toggleCaution(idx, btn) {
     showBanner((d.state === 'added' ? 'Added live [!CAUTION] banner to ' : 'Removed [!CAUTION] banner from ') + (cachedProjects[idx]?.name || 'repo') + '/README.md', true);
     await scanProjects(false);
   } finally {
-    if (btn && document.body.contains(btn)) btn.disabled = false;
+    if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = cachedProjects[idx]?.has_caution ? 'Remove Caution' : (prevTxt === 'Updating...' ? 'Add Caution' : prevTxt); }
   }
 }
 async function createLocalFolder(name) {
