@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.0.6 (2026-12-29)
+- **Automatic `.gitignore` Enforcement:** Parses each repository's `.gitignore` rules (including directory patterns, wildcards, and `!` exceptions) during directory scans so ignored runtime files never queue for push.
+- **Expanded Default Runtime & Credential Exclusions:** Automatically skips and blocks `data.json`, `config.json`, `settings.json`, `state.json`, `secrets.json`, `credentials.json`, `.env.*` variants, SQLite databases (`*.sqlite`, `*.sqlite3`, `*.db`), and log/PID/session files (`*.log`, `*.pid`, `sess_*`) across all repositories.
+- **Populated Secret-Key & Webhook Scanner:** Added pre-push content detection for non-prefixed secrets assigned to `api_key`, `smtp_pass`, `app_password`, `client_secret`, `private_key`, `access_token`, and Discord/Slack webhook URLs (excluding `*.example.*` templates).
+
 ## v1.0.5 — 2026-12-25
 ### Added
 - **4-Pane File Manifest Modal:** Separated `Inspect Files` and `Push` manifests into 4 independent scrollable panes (`New Files`, `Modified Files`, `Deleted Files`, and `Matched Files`) with live item counts.

@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-define('APP_VERSION', '1.0.5');
+define('APP_VERSION', '1.0.6');
 $sysTz = trim(@file_get_contents('/etc/timezone') ?: 'America/New_York');
 @date_default_timezone_set($sysTz);
 
@@ -62,16 +62,24 @@ function git_blob_sha(string $path): ?string {
     return sha1("blob " . strlen($raw) . "\0" . $raw);
 }
 
-function blocked_filename(string $remote): ?string {
-    $base = strtolower(basename($remote));
-    if (in_array($base, ['.env', '.gh_pat', 'gh_pat', 'projects.json', '.git-credentials', 'id_rsa', 'id_ed25519'], true)) return $base;
-    if (preg_match('/\.(pem|key|p12|pfx|bak|secret)$/i', $base)) return $base;
-    return null;
+function is_default_ignored(string $rel): bool {
+    $base = strtolower(basename($rel));
+    if (in_array($base, ['.env', '.gh_pat', 'gh_pat', 'projects.json', 'data.json', 'config.json', 'settings.json', 'state.json', 'secrets.json', 'credentials.json', '.git-credentials', 'id_rsa', 'id_ed25519', '.ds_store', 'thumbs.db'], true)) return true;
+    if (strpos($base, '.env.') === 0 || strpos($base, 'sess_') === 0) return true;
+    if (preg_match('/\.(pem|key|p12|pfx|bak|secret|sqlite|sqlite3|db|log|pid)$/i', $base)) return true;
+    return false;
 }
 
-function secret_scan(string $content): ?string {
-    if (preg_match('/(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gho_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/', $content, $m)) {
-        return substr($m[1], 0, 12) . '...';
+function blocked_filename(string $remote): ?string {
+    return is_default_ignored($remote) ? strtolower(basename($remote)) : null;
+}
+
+function secret_scan(string $content, string $remote = ''): ?string {
+    if (preg_match('/(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gho_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|https:\/\/(?:discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com\/services)\/[A-Za-z0-9_\/-]+)/i', $content, $m)) {
+        return substr($m[1], 0, 14) . '...';
+    }
+    if (stripos($remote, '.example.') === false && preg_match('/["\']?(?:api_key|apikey|smtp_pass|app_password|client_secret|private_key|access_token|auth_token|webhook_url)["\']?\s*(?:=|:|=>)\s*["\']([A-Za-z0-9_\/+=-]{16,})["\']/i', $content, $m)) {
+        return 'populated secret value (' . substr($m[1], 0, 6) . '...)';
     }
     return null;
 }
@@ -97,7 +105,7 @@ function discover_git_dir_files(string $dir): array {
         if (!$f->isFile()) continue;
         $rel = ltrim(str_replace($dir, '', $f->getPathname()), '/');
         if (strpos($rel, '.git/') === 0 || $rel === '.git') continue;
-        if (in_array(basename($rel), ['.env', '.gh_pat', 'projects.json', '.DS_Store'], true)) continue;
+        if (is_default_ignored($rel)) continue;
         $out[] = ['local' => $f->getPathname(), 'remote' => $rel];
     }
     usort($out, fn($a, $b) => strcmp($a['remote'], $b['remote']));
@@ -602,7 +610,7 @@ if (isset($_GET['action'])) {
             if (preg_match('#(^|/)\.git(/|$)#', $rem) || strpos($rem, '..') !== false) continue;
             if ($blk = blocked_filename($rem)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Sensitive file ({$blk}) can never be pushed!"]); exit; }
             $raw = (string)file_get_contents($loc);
-            if ($hit = secret_scan($raw)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Secret token ({$hit}) detected in {$rem}!"]); exit; }
+            if ($hit = secret_scan($raw, $rem)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Secret token ({$hit}) detected in {$rem}!"]); exit; }
             if ($synErr = syntax_check($loc, $rem)) { echo json_encode(['ok' => false, 'error' => "BLOCKED: Syntax error in {$rem}: {$synErr}"]); exit; }
             unset($raw);
             $toPush[] = ['local' => $loc, 'remote' => $rem];
