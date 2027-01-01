@@ -4,7 +4,7 @@ services:
     container_name: git-pusher
     user: "0:0"
     restart: unless-stopped
-    mem_limit: 128m
+    mem_limit: 256m
     environment:
       ENABLE_REPO_LINKER: "false"
     ports:
@@ -26,4 +26,4 @@ services:
     mem_limit: 128m
     privileged: true
     pid: host
-    command: ["ttyd", "-W", "-b", "/term", "-f", "65536", "-t", "fontSize=13", "-t", "disableResizeOverlay=true", "-t", "disableLeaveAlert=true", "-t", "theme={\"background\":\"#070b12\",\"foreground\":\"#e2e8f0\",\"cursor\":\"#4ade80\"}", "nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "env", "BUILDKIT_PROGRESS=plain", "SHELL=/bin/bash", "TERM=xterm-256color", "bash", "-c", "cd /volume1/docker/_git && exec bash -l"]
+    command: ["ttyd", "-W", "-P", "5", "-b", "/term", "-f", "65536", "-t", "fontSize=13", "-t", "disableResizeOverlay=true", "-t", "disableLeaveAlert=true", "-t", "theme={\"background\":\"#070b12\",\"foreground\":\"#e2e8f0\",\"cursor\":\"#4ade80\"}", "nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "env", "BUILDKIT_PROGRESS=plain", "SHELL=/bin/bash", "TERM=xterm-256color", "bash", "-c", "cd /volume1/docker/_git && exec bash -l"]
