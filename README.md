@@ -37,7 +37,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 - **Zero-Config `_git` Auto-Discovery & Case-Insensitive Folder Matching:**
   - Automatically pulls repositories from your authenticated GitHub profile (`GET /user/repos`) and surfaces unlinked repositories with a one-click **Create Folder** button (`<RepoName>-git/screenshots`).
   - Automatically matches any folder inside `_git` via `.git/config` or case-insensitive substring matching against your GitHub repository names (for example, `MyRepo`, `myrepo-git`, or `custom-MyRepo-git-dev`), even without `git init` or `git clone`.
-  - Automatically detects web ports from `docker-compose.yml` or `docker-compose.override.yml` to generate instant **Launch** buttons without manual configuration.
+  - Automatically detects web ports from `docker-compose.yml` or `docker-compose.override.yml` to generate instant **Launch** buttons (using the first published host port in `docker-compose.override.yml` / `docker-compose.yml`, or an explicit `launch_url` in `projects.json`).
   - Automatically indexes images placed inside each project's `screenshots/` directory alongside project files.
 - **Optional UI Repository Linker (`ENABLE_REPO_LINKER`):** Disabled by default (`false`) to keep the interface clean; set `ENABLE_REPO_LINKER: "true"` in `docker-compose.yml` to enable the **+ Link GitHub Repo** button for standalone directories outside `_git` or custom Launch URLs.
 - **Integrated Interactive Host Terminal (`git-pusher-term`):** Collapsible full-width PTY bash shell card (`tsl0922/ttyd`, proxied same-origin via `/term/`) directly beneath the Self-Sync bar for running shell commands, multi-line heredocs, and Docker operations without external SSH. Includes **Pop Out** (`Click` for a standalone window, `Shift+Click` for a full tabbed window) and **Dock Back** (with auto-dock on window close) that carries active viewport output, locks keyboard focus in both directions, and recovers dock-back across refreshed or reopened dashboard tabs via BroadcastChannel and localStorage.
@@ -63,7 +63,7 @@ Like building a dedicated utility belt after one too many messy nights in the fi
 ## Repository Structure
 - `docker-compose.yml` — Service definition (`php:8.2-apache`, `user: "0:0"`, port `8095:80`, `restart: unless-stopped`, `_git` & `/host_docker` mounts, `ENABLE_REPO_LINKER` toggle).
 - `index.php` — Complete single-file PHP backend and web UI.
-- `CHANGELOG.md` — Version history and release notes (`v1.0.0` – `v1.0.5`).
+- `CHANGELOG.md` — Version history and release notes (`v1.0.0` – `v1.0.6`).
 - `ttyd-proxy.conf` — Apache reverse-proxy and WebSocket config for `/term/`.
 - `LICENSE` — MIT License.
 - `projects.example.json` — Optional template manifest for custom fork overlays or custom Launch URLs.
